@@ -124,10 +124,18 @@ bool FindGame(GameFiles& game) {
     }
 
     if (other_name.empty()) {
+#if SCDA_UWP
+        // Versus (sc4_adv.xbe, adv) is not in the Xbox build
+        MessageBoxW(nullptr,
+                    L"No game found: pick the disc image (.iso), or put it or the disc's files (default.xbe with the "
+                    L"Default and Media folders beside it) in LocalState\\assets.",
+                    kTitle, MB_ICONERROR);
+#else
         MessageBoxW(nullptr,
                     L"Put the game in the assets folder: its disc image (.iso), or the disc's files (default.xbe and "
                     L"sc4_adv.xbe with the Default, Media and adv folders beside them).",
                     kTitle, MB_ICONERROR);
+#endif
         return false;
     }
     // only one release is known in NA/EU, so a mismatch is almost always a harmless dump difference

@@ -5,7 +5,6 @@
 // IStorageItemHandleAccess and reads it as it reads any image. LocalState\assets still comes first (app::FindGame).
 #include <windows.h>
 #include <unknwn.h>
-#include <windowsstoragecom.h>
 
 #include <winrt/base.h>
 #include <winrt/Windows.ApplicationModel.Core.h>
@@ -28,6 +27,17 @@ using namespace winrt::Windows::Storage;
 using namespace winrt::Windows::Storage::AccessCache;
 using namespace winrt::Windows::Storage::Pickers;
 using namespace winrt::Windows::UI::Core;
+
+// IStorageItemHandleAccess from windowsstoragecom.h (SDK 26100), declared here because that header pulls in
+// shobjidl_core.h, which does not compile for WINAPI_FAMILY_APP. The enums are 32-bit (v1_enum).
+struct __declspec(uuid("5CA296B2-2C25-4D22-B785-B885C8201E6A")) __declspec(novtable) ScdaStorageItemHandleAccess
+    : ::IUnknown {
+    virtual HRESULT STDMETHODCALLTYPE Create(DWORD access, DWORD sharing, DWORD options, ::IUnknown* oplock_handler,
+                                             HANDLE* handle) = 0;
+};
+constexpr DWORD kHaoRead = 0x120089;       // HAO_READ
+constexpr DWORD kHsoShareRead = 0x1;       // HSO_SHARE_READ
+constexpr DWORD kHoOverlapped = 0x40000000;  // HO_OVERLAPPED
 
 namespace uwp {
 namespace {
@@ -132,15 +142,15 @@ void ChooseIso() {
 
 void* OpenPickedIso(const std::filesystem::path& path) {
     if (!g_iso || path != g_iso_path) return INVALID_HANDLE_VALUE;
-    ::IStorageItemHandleAccess* access = nullptr;
+    ScdaStorageItemHandleAccess* access = nullptr;
     HRESULT hr = static_cast<::IUnknown*>(winrt::get_abi(g_iso))
-                     ->QueryInterface(__uuidof(::IStorageItemHandleAccess), reinterpret_cast<void**>(&access));
+                     ->QueryInterface(__uuidof(ScdaStorageItemHandleAccess), reinterpret_cast<void**>(&access));
     if (FAILED(hr) || !access) {
         LOGE("game: %ls: no handle access (0x%08x)", path.c_str(), unsigned(hr));
         return INVALID_HANDLE_VALUE;
     }
     HANDLE h = INVALID_HANDLE_VALUE;
-    hr = access->Create(HAO_READ, HSO_SHARE_READ, HO_OVERLAPPED, nullptr, &h);
+    hr = access->Create(kHaoRead, kHsoShareRead, kHoOverlapped, nullptr, &h);
     access->Release();
     if (FAILED(hr) || !h) {
         LOGE("game: %ls: cannot open (0x%08x)", path.c_str(), unsigned(hr));
