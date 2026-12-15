@@ -3,12 +3,18 @@
 //  - AMD FSR 3: not built (its shaders compile at run time with DXC, which an app container cannot load)
 //  - headset voice and the wideband voice link: SDL3 audio capture and Opus
 //  - gyro aiming: SDL3 sensors
+//  - SPIR-V shaders (Vulkan's, through DXC) and ImGui's Win32 backend: the frame's size and time come from here
 //  - building the game code on the player's machine (game_code.cpp): the package carries SCDA.dll, built ahead
 #include <windows.h>
 
+#include <algorithm>
+
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
+
+#include <imgui.h>
 
 #include "app/app.h"
 #include "audio/audio.h"
@@ -22,7 +28,23 @@
 namespace gpu {
 std::unique_ptr<Backend> CreateD3D11Backend() { return CreateD3D12Backend(); }
 std::unique_ptr<Backend> CreateVulkanBackend() { return CreateD3D12Backend(); }
+Microsoft::WRL::ComPtr<ID3DBlob> CompileSpirv(const std::string&, const std::string&, const std::string&,
+                                              std::string& errors) {
+    errors = "no SPIR-V on Xbox";
+    return nullptr;
+}
 }  // namespace gpu
+
+// imgui_impl_win32's per-frame part, which d3d12.cpp calls: the output's size and the time since the last frame
+void ImGui_ImplWin32_NewFrame() {
+    using clock = std::chrono::steady_clock;
+    static clock::time_point last = clock::now();
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(float(uwp::WindowWidth()), float(uwp::WindowHeight()));
+    clock::time_point now = clock::now();
+    io.DeltaTime = std::max(std::chrono::duration<float>(now - last).count(), 1e-4f);
+    last = now;
+}
 
 namespace fsr {
 void Load() {}
