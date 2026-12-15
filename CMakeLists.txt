@@ -1,6 +1,10 @@
 # Splinter Cell: Double Agent (original Xbox), statically recompiled
 
 cmake_minimum_required(VERSION 3.25)
+# UWP: the compiler checks build a library, as a test program would link the app C runtime without WindowsApp.lib
+if(SCDA_UWP)
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+endif()
 project(scda LANGUAGES C CXX RC)
 
 set(CMAKE_CXX_STANDARD 20)
