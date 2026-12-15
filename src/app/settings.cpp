@@ -18,6 +18,9 @@
 
 #include <toml++/toml.hpp>
 
+#if SCDA_UWP
+#include "uwp_platform.h"
+#endif
 #include "app/app.h"
 #include "audio/output.h"
 #include "core/log.h"
@@ -291,6 +294,12 @@ const std::string& BootLanguage() {
     return language;
 }
 
+#if SCDA_UWP
+// the console has one output, the CoreWindow's size in pixels (uwp_main.cpp)
+Mode Desktop() { return {uwp::WindowWidth(), uwp::WindowHeight()}; }
+std::vector<Display> Displays() { return {Display{"\\\\.\\DISPLAY1", 1, Desktop(), true}}; }
+void* MonitorHandle(const std::string&) { return nullptr; }
+#else
 Mode Desktop() {
     HMONITOR mon = MonitorFromWindow(static_cast<HWND>(Window()), MONITOR_DEFAULTTOPRIMARY);
     MONITORINFOEXW mi{};
@@ -337,6 +346,7 @@ void* MonitorHandle(const std::string& device) {
     if (!device.empty()) EnumDisplayMonitors(nullptr, nullptr, match, LPARAM(&find));
     return find.found ? find.found : MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
 }
+#endif
 
 Mode Output() {
     const Settings& s = Get();

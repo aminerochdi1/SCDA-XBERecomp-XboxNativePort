@@ -12,6 +12,9 @@
 #include <cwctype>
 #include <fstream>
 
+#if SCDA_UWP
+#include "uwp_platform.h"
+#endif
 #include "app/app.h"
 #include "core/log.h"
 #include "image_symbols.h"
@@ -37,6 +40,10 @@ fs::path FindAssets() {
         if (!dir.has_parent_path() || dir.parent_path() == dir) break;
         dir = dir.parent_path();
     }
+#if SCDA_UWP
+    // the app's LocalState first (above), else the game deployed inside the package
+    if (fs::is_directory(uwp::PackageDir() / "assets", ec)) return uwp::PackageDir() / "assets";
+#endif
     return {};
 }
 

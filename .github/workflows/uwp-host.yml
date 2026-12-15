@@ -1,0 +1,58 @@
+# Compile check of the UWP (Xbox Dev Mode) host: every host and game hook source built for an app container
+# (WINAPI_FAMILY_APP) against stub symbols from the public config TOMLs. No XBE and no recompiled code are involved,
+# and nothing is linked or packaged.
+name: UWP host
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  compile:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Find clang
+        shell: pwsh
+        run: |
+          if (-not (Get-Command clang++ -ErrorAction SilentlyContinue)) {
+            if (Test-Path "C:\Program Files\LLVM\bin\clang++.exe") {
+              "C:\Program Files\LLVM\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+            } else {
+              choco install llvm -y --no-progress
+              "C:\Program Files\LLVM\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+            }
+          }
+
+      - name: Configure
+        shell: pwsh
+        run: |
+          clang++ --version
+          cmake --version
+          cmake -S . -B build -G Ninja "-DSCDA_UWP=ON" "-DCMAKE_BUILD_TYPE=Release" `
+            "-DCMAKE_C_COMPILER=clang" "-DCMAKE_CXX_COMPILER=clang++" "-DCMAKE_CXX_FLAGS=-march=x86-64-v2"
+
+      - name: Compile
+        shell: pwsh
+        run: |
+          cmake --build build -- -k 0 2>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Errors
+        if: failure()
+        shell: pwsh
+        run: |
+          if (Test-Path build.log) { Select-String -Path build.log -Pattern "error:" | Select-Object -First 200 | ForEach-Object { $_.Line } }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uwp-build-log
+          path: build.log
+          if-no-files-found: ignore

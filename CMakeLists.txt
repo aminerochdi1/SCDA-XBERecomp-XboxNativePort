@@ -6,6 +6,13 @@ project(scda LANGUAGES C CXX RC)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# the UWP (Xbox Dev Mode) port: its own build, see uwp/uwp.cmake
+option(SCDA_UWP "Build the UWP (Xbox Dev Mode) port" OFF)
+if(SCDA_UWP)
+    include(uwp/uwp.cmake)
+    return()
+endif()
+
 include(FetchContent)
 set(ZYDIS_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 set(ZYDIS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)

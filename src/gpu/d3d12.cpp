@@ -790,12 +790,23 @@ bool D3D12Backend::CreateSwapChain(HWND hwnd) {
     sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     sd.Flags = tearing_ ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
     ComPtr<IDXGISwapChain1> sc1;
+#if SCDA_UWP
+    // the CoreWindow's ABI pointer stands in for the HWND (uwp_main.cpp); a CoreWindow swap chain scales to fit
+    sd.Scaling = DXGI_SCALING_STRETCH;
+    if (FAILED(factory_->CreateSwapChainForCoreWindow(queue_.Get(), reinterpret_cast<IUnknown*>(hwnd), &sd, nullptr,
+                                                      &sc1))) {
+        LOGE("d3d12: no swap chain");
+        return false;
+    }
+    sc1.As(&swap_);
+#else
     if (FAILED(factory_->CreateSwapChainForHwnd(queue_.Get(), hwnd, &sd, nullptr, nullptr, &sc1))) {
         LOGE("d3d12: no swap chain");
         return false;
     }
     sc1.As(&swap_);
     factory_->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
+#endif
     return true;
 }
 

@@ -25,13 +25,18 @@ namespace app {
 
 namespace {
 
+#if !SCDA_UWP
 std::string RegString(HKEY key, const char* name) {
     char text[256] = {};
     DWORD size = sizeof(text) - 1;
     if (RegQueryValueExA(key, name, nullptr, nullptr, reinterpret_cast<LPBYTE>(text), &size) != ERROR_SUCCESS) return {};
     return text;
 }
+#endif
 
+#if SCDA_UWP
+std::string OsVersion() { return "Xbox Dev Mode (UWP)"; }
+#else
 std::string OsVersion() {
     HKEY key = nullptr;
     if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", 0, KEY_READ | KEY_WOW64_64KEY,
@@ -52,6 +57,7 @@ std::string OsVersion() {
         name += std::string(" - Wine ") + wine();
     return name;
 }
+#endif
 
 std::string CpuName() {
     int r[4] = {};
@@ -89,6 +95,7 @@ void LogSystem() {
     GlobalMemoryStatusEx(&mem);
     LOGR("RAM: %.1f GB", mem.ullTotalPhys / 1073741824.0);
     // one line per adapter, each monitor reports its own
+#if !SCDA_UWP
     std::vector<std::string> seen;
     for (DWORD i = 0;; i++) {
         DISPLAY_DEVICEA dd{sizeof(dd)};
@@ -97,6 +104,7 @@ void LogSystem() {
         seen.emplace_back(dd.DeviceString);
         LOGR("GPU %zu: %s%s", seen.size(), dd.DeviceString, (dd.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) ? " (primary)" : "");
     }
+#endif
     Mode desk = Desktop();
     LOGR("Desktop: %ux%u", desk.width, desk.height);
     LogSettings();

@@ -118,6 +118,10 @@ void StepName(uint32_t& value, const char* const (&names)[N], int step, char (&t
 // the monitor's modes smallest first, so Left steps down; the primary's for empty
 std::vector<Mode> Modes(const std::string& monitor) {
     std::vector<Mode> modes;
+#if SCDA_UWP
+    (void)monitor;
+    modes.push_back(Desktop());
+#else
     std::wstring device(monitor.begin(), monitor.end());
     DEVMODEW dm{};
     dm.dmSize = sizeof(dm);
@@ -127,6 +131,7 @@ std::vector<Mode> Modes(const std::string& monitor) {
         auto same = [&](const Mode& o) { return o.width == m.width && o.height == m.height; };
         if (std::none_of(modes.begin(), modes.end(), same)) modes.push_back(m);
     }
+#endif
     std::sort(modes.begin(), modes.end(), [](const Mode& a, const Mode& b) {
         return a.width != b.width ? a.width < b.width : a.height < b.height;
     });

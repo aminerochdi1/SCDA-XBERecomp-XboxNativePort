@@ -1068,12 +1068,18 @@ uint16_t HeldOnAnyController() {
 
 void Init(void* hwnd) {
     g_hwnd = static_cast<HWND>(hwnd);
+#if !SCDA_UWP  // the console's keyboard comes through CoreWindow events (uwp_input.cpp), and it has no mouse
     RAWINPUTDEVICE mouse{1, 2, 0, g_hwnd};  // generic desktop page, mouse usage
     RegisterRawInputDevices(&mouse, 1, sizeof(mouse));
+#endif
     StartPads();
 }
 
 void OnRawInput(void* handle) {
+#if SCDA_UWP
+    (void)handle;
+}
+#else
     RAWINPUT ri;
     UINT size = sizeof(ri);
     UINT read = GetRawInputData(static_cast<HRAWINPUT>(handle), RID_INPUT, &ri, &size, sizeof(RAWINPUTHEADER));
@@ -1106,6 +1112,7 @@ void OnRawInput(void* handle) {
         if (ZoomOf(i) && std::ranges::find(g_binds[i], vk) != g_binds[i].end()) Notch(ZoomOf(i));
     }
 }
+#endif
 
 void OnPress() { g_press_counts = Active() && Pointing(); }
 

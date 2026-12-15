@@ -263,6 +263,10 @@ bool FindOutput(IDXGIFactory4* factory, HMONITOR mon, DXGI_OUTPUT_DESC1& desc) {
 
 // Windows' SDR content brightness on monitor mon, in nits
 float SdrWhiteNits(HMONITOR mon) {
+#if SCDA_UWP
+    (void)mon;
+    return kDefaultPaperNits;
+#else
     MONITORINFOEXW info{};
     info.cbSize = sizeof(info);
     UINT32 path_count = 0;
@@ -293,6 +297,7 @@ float SdrWhiteNits(HMONITOR mon) {
         return float(white.SDRWhiteLevel) * kSdrWhiteUnit;
     }
     return kDefaultPaperNits;
+#endif
 }
 
 float Bits(uint32_t v) {
