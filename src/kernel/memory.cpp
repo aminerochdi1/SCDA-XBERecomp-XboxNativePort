@@ -28,9 +28,96 @@ static bool InPhysical(uint32_t va) {
            (va >= kWriteCombineBase && va < kWriteCombineBase + kPhysicalSize);
 }
 
+#if SCDA_UWP
+#ifndef MEM_RESERVE_PLACEHOLDER
+#define MEM_RESERVE_PLACEHOLDER 0x00040000
+#endif
+#ifndef MEM_REPLACE_PLACEHOLDER
+#define MEM_REPLACE_PLACEHOLDER 0x00004000
+#endif
+#ifndef MEM_PRESERVE_PLACEHOLDER
+#define MEM_PRESERVE_PLACEHOLDER 0x00000002
+#endif
+
+// what holds the range already, for the log when the 4 GB cannot go there
+static void LogTaken(uint64_t lo, uint64_t hi) {
+    int shown = 0;
+    for (uint64_t at = lo; at < hi && shown < 16;) {
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (!VirtualQuery(reinterpret_cast<void*>(at), &mbi, sizeof(mbi))) break;
+        uint64_t b = reinterpret_cast<uint64_t>(mbi.BaseAddress), e = b + mbi.RegionSize;
+        if (mbi.State != MEM_FREE) {
+            LOGR("memory:   taken %llx-%llx (%s, %s)", (unsigned long long)b, (unsigned long long)e,
+                 mbi.State == MEM_RESERVE ? "reserved" : "committed",
+                 mbi.Type == MEM_IMAGE ? "image" : mbi.Type == MEM_MAPPED ? "mapped" : "private");
+            shown++;
+        }
+        at = e;
+    }
+}
+
+// An app container (Xbox Dev Mode) has the placeholder calls (Windows 10 1803 up): the whole 4 GB is reserved as
+// one placeholder, split at the two physical windows, the RAM section mapped over those and the rest made ordinary
+// reservations that Commit fills. Nothing is freed in between, so no other allocation can land in a window.
+static uint8_t* InitApp(HANDLE ram) {
+    const uint64_t size = 1ull << 32;
+    HANDLE self = GetCurrentProcess();
+    for (uint64_t hint : {0x100000000ull, 0x200000000ull, 0x300000000ull, 0x1000000000ull, 0ull}) {
+        auto* b = static_cast<uint8_t*>(VirtualAlloc2FromApp(self, reinterpret_cast<void*>(hint), size,
+                                                             MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS,
+                                                             nullptr, 0));
+        if (!b) {
+            LOGR("memory: 4 GB placeholder at %llx failed, error %lu", (unsigned long long)hint, GetLastError());
+            if (hint) LogTaken(hint, hint + size);
+            continue;
+        }
+        LOGR("memory: 4 GB placeholder at %p", static_cast<void*>(b));
+        // [start, end) of the guest space, ascending: ordinary reservations and the two RAM views
+        struct Part {
+            uint64_t start, end;
+            bool ram;
+        };
+        const Part parts[] = {{0, kContiguousBase, false},
+                              {kContiguousBase, kContiguousBase + kPhysicalSize, true},
+                              {kContiguousBase + kPhysicalSize, kWriteCombineBase, false},
+                              {kWriteCombineBase, kWriteCombineBase + kPhysicalSize, true},
+                              {kWriteCombineBase + kPhysicalSize, size, false}};
+        // split the placeholder from its start: each part becomes a placeholder of its own
+        for (const Part& p : parts) {
+            if (p.end == size) break;
+            if (!VirtualFree(b + p.start, size_t(p.end - p.start), MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER)) {
+                LOGE("memory: splitting the placeholder at guest %08llx (%llx bytes) failed, error %lu",
+                     (unsigned long long)p.start, (unsigned long long)(p.end - p.start), GetLastError());
+                return nullptr;
+            }
+        }
+        for (const Part& p : parts) {
+            void* at = b + p.start;
+            size_t len = size_t(p.end - p.start);
+            void* got = p.ram ? MapViewOfFile3FromApp(ram, self, at, 0, len, MEM_REPLACE_PLACEHOLDER, PAGE_READWRITE,
+                                                      nullptr, 0)
+                              : VirtualAlloc2FromApp(self, at, len, MEM_RESERVE | MEM_REPLACE_PLACEHOLDER,
+                                                     PAGE_NOACCESS, nullptr, 0);
+            if (got != at) {
+                LOGE("memory: %s at guest %08llx (%llx bytes) failed, error %lu", p.ram ? "RAM view" : "reservation",
+                     (unsigned long long)p.start, (unsigned long long)len, GetLastError());
+                return nullptr;
+            }
+        }
+        return b;
+    }
+    return nullptr;
+}
+#endif
+
 bool Init() {
     const uint64_t size = 1ull << 32;
-#ifdef _WIN32
+#if SCDA_UWP
+    (void)size;
+    HANDLE ram = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, kPhysicalSize, nullptr);
+    if (!ram) LOGE("memory: the %u MB RAM section failed, error %lu", kPhysicalSize >> 20, GetLastError());
+    else g_base = InitApp(ram);
+#elif defined(_WIN32)
     HANDLE ram = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, kPhysicalSize, nullptr);
     // a fixed base keeps crash dumps comparable between runs
     for (uint64_t hint : {0x100000000ull, 0x200000000ull, 0x300000000ull, 0ull}) {

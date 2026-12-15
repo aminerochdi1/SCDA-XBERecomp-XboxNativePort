@@ -16,6 +16,8 @@ void Init(const std::string& dir, const std::string& prefix, bool append);
 void Write(Level lv, const char* fmt, ...) __attribute__((format(printf, 2, 3)));
 void Flush();
 const std::string& Path();
+std::string LastError();  // the newest error line's text, for a message that says why something stopped
+std::string RecentErrors();  // the last few error lines, oldest first, one per line
 
 #ifdef NDEBUG
 inline constexpr bool kVerbose = false;

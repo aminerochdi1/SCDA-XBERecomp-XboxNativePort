@@ -185,18 +185,42 @@ struct App : implements<App, IFrameworkViewSource, IFrameworkView> {
         // one log a session: a relaunch into a mission carries on its predecessor's
         bool relaunched = std::wcsstr(uwp::CommandLine(), L"--relaunched") != nullptr;
         logx::Init((app::ExeDir() / "logs").string(), "scda", relaunched);
+        uwp::InstallCrashLog();
         app::Load();
         if (relaunched) LOGR("Relaunched");
         else app::LogSystem();
 
-        // no game in LocalState\assets and no image picked before (or its USB drive is out): ask for the .iso
-        app::GameFiles game;
-        bool found = app::FindGame(game);
-        while (!found && uwp::PickIso()) found = app::FindGame(game);
-        if (!found || !app::PrepareGameCode(game)) {
+        // Startup failures stay on screen as a dialog that says why and offers the way on: pick an ISO, retry (a
+        // fresh start, as a failed start may have left threads and memory behind) or exit. Nothing restarts by itself.
+        uwp::QuietMessages(true);
+        const std::wstring title = L"Splinter Cell: Double Agent";
+        auto reason = [] {
+            std::string e = logx::LastError();
+            return std::wstring(e.begin(), e.end());
+        };
+        std::wstring log_hint = L"\n\nLog: LocalState\\logs\\" + std::filesystem::path(logx::Path()).filename().wstring() +
+                                L" (Device Portal, File explorer, LocalAppData).";
+        auto stopped = [&](const std::wstring& what) {
+            int c = uwp::Choose(what + L"\n\n" + reason() + log_hint, title, {L"Retry", L"Pick ISO", L"Exit"});
+            if (c == 1) uwp::PickIso();
+            if (c == 0 || c == 1) uwp::RestartNow();
             logx::Flush();
-            return;
+        };
+
+        // no game in LocalState\assets and no image picked before (or its USB drive is out)
+        app::GameFiles game;
+        while (!app::FindGame(game)) {
+            int c = uwp::Choose(L"No game found.\n\nPick the disc image (.iso), on a USB drive for example. It is "
+                                L"remembered for the next starts.\n\nOr put the game in LocalState\\assets: the .iso, or "
+                                L"default.xbe with the Default and Media folders.",
+                                title, {L"Pick ISO", L"Exit"});
+            if (c != 0) {
+                logx::Flush();
+                return;
+            }
+            uwp::PickIso();  // cancelled: this dialog again
         }
+        if (!app::PrepareGameCode(game)) return stopped(L"The game code could not be loaded.");
 
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();
@@ -208,11 +232,10 @@ struct App : implements<App, IFrameworkViewSource, IFrameworkView> {
         input::Init(app::Window());
         input::LoadBindings();
         app::ApplyDisplay();
-        if (!kernel::Boot(std::move(game.xbe), IMAGE_XBE, game.dir.string(), (app::ExeDir() / "hdd").string())) {
-            uwp::Message(L"The game failed to start, see the log in LocalState\\logs.", L"Splinter Cell: Double Agent");
-            logx::Flush();
-            return;
-        }
+        uwp::ApplyPendingSaveImport();
+        if (!kernel::Boot(std::move(game.xbe), IMAGE_XBE, game.dir.string(), (app::ExeDir() / "hdd").string()))
+            return stopped(L"The game failed to start.");
+        uwp::QuietMessages(false);  // from here a message is a dialog of its own
 
         while (!uwp::g_close.load()) window.Dispatcher().ProcessEvents(CoreProcessEventsOption::ProcessOneAndAllPending);
         gpu::SavePipelineCache();

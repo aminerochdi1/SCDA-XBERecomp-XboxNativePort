@@ -1,0 +1,158 @@
+# The full UWP (Xbox Dev Mode) build, for a PRIVATE repository only: it holds your assets/default.xbe, and the
+# package it makes carries code recompiled from it. In the public repository it is skipped; in your private copy
+# (README: "Build your own"), every push with assets/default.xbe builds the package.
+# 1. xbe_recomp (a desktop tool) translates assets/default.xbe into generated/game.
+# 2. SCDA.exe and SCDA.dll are built for an app container from that code, then packed and signed as SCDA.msix.
+# The generated headers and the game code's objects are cached (this repository's own Actions cache), keyed on
+# everything they are made from: a run whose xbe, recompiler, configs and code headers are unchanged skips step 1 and
+# links SCDA.dll from the cached objects, compiling only the host.
+name: UWP full (private)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    # game files only ever in a private repository: in the public one this job is skipped
+    if: github.event.repository.private
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Private repository check
+        shell: pwsh
+        run: |
+          if ("${{ github.event.repository.private }}" -ne "true") { throw "this workflow only runs in a private repository" }
+          if (-not (Test-Path assets/default.xbe)) { throw "assets/default.xbe is missing" }
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      # the key: what the generated code and its objects come from (uwp.cmake holds the compile flags)
+      - name: Game code cache
+        id: code
+        uses: actions/cache/restore@v4
+        with:
+          path: code-cache
+          key: scda-code-v1-${{ hashFiles('assets/default.xbe', 'tools/recomp/**', 'config/**', 'src/cpu/x86_ops.h', 'src/cpu/x86_context.h', 'src/cpu/freestanding/**', 'uwp/uwp.cmake') }}
+
+      - name: Toolchain
+        shell: pwsh
+        run: |
+          $llvm = Join-Path $env:VCINSTALLDIR "Tools\Llvm\x64\bin"
+          if (-not (Test-Path (Join-Path $llvm "clang++.exe"))) { throw "Visual Studio's clang is not installed: $llvm" }
+          $llvm | Out-File -Encoding utf8 $env:GITHUB_PATH -Append
+          & "$llvm\clang++.exe" --version
+
+      # with the desktop C runtime: xbe_recomp runs here on the runner
+      - name: Recompile default.xbe
+        if: steps.code.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $llvm = Join-Path $env:VCINSTALLDIR "Tools\Llvm\x64\bin"
+          cmake -S . -B build-recomp -G Ninja "-DSCDA_RECOMP_ONLY=ON" "-DCMAKE_BUILD_TYPE=Release" `
+            "-DCMAKE_C_COMPILER=$llvm/clang.exe" "-DCMAKE_CXX_COMPILER=$llvm/clang++.exe"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cmake --build build-recomp
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & build-recomp\compiler\xbe_recomp.exe config\scda_v2.toml
+          if ($LASTEXITCODE -ne 0) { throw "xbe_recomp failed" }
+          Get-ChildItem generated\game | Measure-Object -Property Length -Sum | ForEach-Object { "generated: $($_.Count) files, $([math]::Round($_.Sum / 1MB)) MB" }
+
+      # the app C runtime ahead of the desktop one from here on: vcruntime140_app.dll from the VCLibs framework
+      - name: App C runtime
+        shell: pwsh
+        run: |
+          $store = Join-Path $env:VCToolsInstallDir "lib\x64\store"
+          if (-not (Test-Path (Join-Path $store "msvcrt.lib"))) { throw "the app C runtime (lib\x64\store) is not installed" }
+          "LIB=$store;$env:LIB" | Out-File -Encoding utf8 $env:GITHUB_ENV -Append
+
+      - name: Configure
+        shell: pwsh
+        run: |
+          $llvm = Join-Path $env:VCINSTALLDIR "Tools\Llvm\x64\bin"
+          $objects = @()
+          if ("${{ steps.code.outputs.cache-hit }}" -eq "true") {
+            New-Item -ItemType Directory -Force generated\game | Out-Null
+            Copy-Item code-cache\gen\* generated\game
+            $objects = @("-DSCDA_CODE_OBJECTS=$PWD/code-cache/obj")
+            "game code: from the cache"
+          }
+          cmake -S . -B build -G Ninja "-DSCDA_UWP=ON" "-DSCDA_HOST_ONLY=OFF" "-DCMAKE_BUILD_TYPE=Release" `
+            "-DCMAKE_C_COMPILER=$llvm/clang.exe" "-DCMAKE_CXX_COMPILER=$llvm/clang++.exe" "-DCMAKE_CXX_FLAGS=-march=x86-64-v2" @objects
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Build
+        shell: pwsh
+        run: |
+          cmake --build build -- -k 0 2>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      # a fresh build's generated headers and objects, for the next run: kept when all of them were built, even if
+      # the host failed (ninja -k 0 goes on), so fixing the host does not compile the game code again
+      - name: Collect game code
+        id: collect
+        if: always() && steps.code.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force code-cache\gen, code-cache\obj | Out-Null
+          if (-not (Test-Path build\CMakeFiles\SCDA_code.dir)) { "no game code built"; exit 0 }
+          Copy-Item generated\game\image_symbols.h, generated\game\x86_recomp_shared.h, generated\game\imports.def, generated\game\exports.def code-cache\gen
+          Get-ChildItem -Recurse build\CMakeFiles\SCDA_code.dir -Filter *.cpp.obj | ForEach-Object {
+            Copy-Item $_.FullName (Join-Path code-cache\obj ($_.Name -replace '\.cpp\.obj$', '.obj'))
+          }
+          $want = 1 + [int]((Select-String -Path config\scda_v2.toml -Pattern '^partitions *= *(\d+)').Matches[0].Groups[1].Value)
+          $n = (Get-ChildItem code-cache\obj).Count
+          "game code objects: $n of $want"
+          if ($n -eq $want) { "ok=true" | Out-File -Encoding utf8 $env:GITHUB_OUTPUT -Append }
+
+      - name: Save game code
+        if: always() && steps.collect.outputs.ok == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: code-cache
+          key: ${{ steps.code.outputs.cache-primary-key }}
+
+      # the failures alone, on the run's Summary page: each failed file and its error lines, without the warnings
+      - name: Errors
+        if: failure()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path build.log)) { exit 0 }
+          $lines = Get-Content build.log
+          $out = @()
+          for ($i = 0; $i -lt $lines.Count; $i++) {
+            $l = $lines[$i]
+            if ($l -match '^FAILED:' -or $l -match 'error:' -or $l -match 'undefined symbol' -or $l -match '^lld-link: error') {
+              $out += $l
+              if ($l -match 'error:' -and $i + 1 -lt $lines.Count) { $out += $lines[$i + 1] }
+            }
+          }
+          $out = $out | Select-Object -First 120
+          $out | ForEach-Object { $_ }
+          "## Build errors`n``````" | Out-File -Encoding utf8 $env:GITHUB_STEP_SUMMARY -Append
+          $out | Out-File -Encoding utf8 $env:GITHUB_STEP_SUMMARY -Append
+          "``````" | Out-File -Encoding utf8 $env:GITHUB_STEP_SUMMARY -Append
+
+      - name: Package
+        shell: powershell
+        run: |
+          & uwp\package\make_package.ps1 -Exe build\SCDA.exe -CodeDll build\SCDA.dll -Out AppPackages
+
+      # private to this repository; deleted after a week
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: SCDA-msix
+          path: AppPackages/*
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uwp-full-build-log
+          path: build.log
+          if-no-files-found: ignore

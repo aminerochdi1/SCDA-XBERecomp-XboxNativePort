@@ -1,0 +1,74 @@
+# The UWP (Xbox Dev Mode) build without game code: every host and game hook source built for an app container
+# (WINAPI_FAMILY_APP) and linked against stub symbols from the public config TOMLs, then packed as a signed test .msix.
+# No XBE and no recompiled code are involved: the package starts, logs that SCDA.dll is missing and exits.
+name: UWP host
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    # a private copy builds the full package instead (uwp-full.yml)
+    if: ${{ !github.event.repository.private }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      # Visual Studio's own clang (its STL asks for the clang it ships with), and the app C runtime ahead of the
+      # desktop one: vcruntime140_app.dll from the VCLibs framework package
+      - name: Toolchain
+        shell: pwsh
+        run: |
+          $llvm = Join-Path $env:VCINSTALLDIR "Tools\Llvm\x64\bin"
+          if (-not (Test-Path (Join-Path $llvm "clang++.exe"))) { throw "Visual Studio's clang is not installed: $llvm" }
+          $llvm | Out-File -Encoding utf8 $env:GITHUB_PATH -Append
+          $store = Join-Path $env:VCToolsInstallDir "lib\x64\store"
+          if (-not (Test-Path (Join-Path $store "msvcrt.lib"))) {
+            Get-ChildItem (Join-Path $env:VCToolsInstallDir "lib\x64") | Select-Object -ExpandProperty Name
+            throw "the app C runtime (lib\x64\store) is not installed"
+          }
+          "LIB=$store;$env:LIB" | Out-File -Encoding utf8 $env:GITHUB_ENV -Append
+
+      - name: Configure
+        shell: pwsh
+        run: |
+          $llvm = Join-Path $env:VCINSTALLDIR "Tools\Llvm\x64\bin"
+          & "$llvm\clang++.exe" --version
+          cmake -S . -B build -G Ninja "-DSCDA_UWP=ON" "-DCMAKE_BUILD_TYPE=Release" `
+            "-DCMAKE_C_COMPILER=$llvm/clang.exe" "-DCMAKE_CXX_COMPILER=$llvm/clang++.exe" "-DCMAKE_CXX_FLAGS=-march=x86-64-v2"
+
+      - name: Build
+        shell: pwsh
+        run: |
+          cmake --build build -- -k 0 2>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Errors
+        if: failure()
+        shell: pwsh
+        run: |
+          if (Test-Path build.log) { Select-String -Path build.log -Pattern "error:|undefined symbol" | Select-Object -First 200 | ForEach-Object { $_.Line } }
+
+      - name: Package
+        shell: powershell
+        run: |
+          & uwp\package\make_package.ps1 -Exe build\SCDA.exe -Out AppPackages
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: SCDA-test-msix
+          path: AppPackages/*
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uwp-build-log
+          path: build.log
+          if-no-files-found: ignore

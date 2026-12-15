@@ -107,9 +107,4 @@ void* MenuCursor() { return nullptr; }
 }  // namespace app
 
 namespace uwp {
-void Message(const wchar_t* text, const wchar_t* caption) {
-    LOGE("%ls: %ls", caption ? caption : L"", text ? text : L"");
-    OutputDebugStringW(text ? text : L"");
-    OutputDebugStringW(L"\n");
-}
 }  // namespace uwp

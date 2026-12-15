@@ -1,214 +1,180 @@
-# Splinter Cell: Double Agent - XBE Recomp
-An unofficial native PC port of the original Xbox version of Splinter Cell: Double Agent via static recompilation, built into a 64 bit Windows executable. The game's x86 code is translated to C++ ahead of time, the Xbox kernel, Direct3D and DirectSound calls are implemented on Windows, and everything is drawn with Direct3D 12 and played through XAudio2. Made with the [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp) tool, created for this game originally.
+# Splinter Cell: Double Agent - XBE Recomp, Xbox UWP port
 
-> [!NOTE]
-> This project does not include any game assets. You must provide the files from your own legally acquired copy of the game to install or build.
+An unofficial port of [TGP482/SCDA-XBERecomp](https://github.com/TGP482/SCDA-XBERecomp), the static recompilation of
+the original Xbox version of Splinter Cell: Double Agent, to a UWP app that runs on a retail Xbox Series X|S in
+Developer Mode. Single player and co-op are supported. Versus is cut from the Xbox version.
 
-## Installation
-The latest version of [SCDA-XBERecomp](https://github.com/TGP482/SCDA-XBERecomp/releases) can be found in the Releases page.
+> [!IMPORTANT]
+> This repository contains no game code and no game data. It does not distribute `SCDA.dll` (the recompiled game
+> code), the game's XBE, ISO or data files, or a playable package. You build the game code yourself, in a private
+> repository, from `default.xbe` of your own legally acquired copy, and keep the resulting package on your own console.
 
-- Place your game files in the `assets` folder. This can be an ISO, or the extracted data files.
-- Run `SCDA.exe`. The first start compiles the game's code for your PC, this only happens once.
-- Recomp Settings can be adjusted in the in-game options menu while the game is running, or through the Settings overlay, which is opened with <kbd>F10</kbd> by default.
+For the PC version, its features and its settings, see the
+[upstream README](https://github.com/TGP482/SCDA-XBERecomp#readme). This README covers the Xbox port only.
 
-<img width="1920" height="1080" alt="Recomp Settings" src="https://github.com/user-attachments/assets/d13e1fb6-ba97-4067-84e1-c2362d66d7c4"/>
+## Screenshots
 
-## Features
-### Display
-- **Monitor** - Picks the monitor the game shows on, for Fullscreen and Borderless (and where Windowed opens). Lists every connected monitor by its Windows number and desktop resolution.
-- **Display Mode** - Switch between Fullscreen, Borderless and Windowed.
-- **Resolution** - Lists every mode your monitor reports and defaults to your desktop resolution, replacing the original 640x480 resolution.
-- **Render Resolution** - Renders the game at 20% to 200% of the output resolution, allowing supersampling or downscaling independent of the window size.
-- **Field of View** - Sets the horizontal field of view during gameplay from 45 to 140 degrees, with 75 being the game's default. Cutscenes, scopes, gadget views and lock picking keep the original.
-- **Max Frame Rate** - Caps the frame rate to your monitor's refresh rate or a custom value, or removes the cap entirely, replacing the Xbox's 30 FPS limiter.
-- **V-Sync** - Reduces screen tearing.
-- **HDR Output** - Enables HDR10 output on displays with Windows HDR turned on, detected automatically. Highlights extend up to the display's peak brightness.
-- **FPS Counter** - Displays the frame rate on screen.
-- **FMV Scale** - Choose between Fill, which makes the FMVs fill widescreen displays, and 4:3, which shows them in a 4:3 frame as on the original Xbox.
-- **Colour Blind Mode** - Adjusts the colours for Protanopia, Deuteranopia or Tritanopia.
+Photos of the game running on an Xbox Series X, with the FPS counter on. The dashboard tile art is from the
+author's private build; the public package template has no game artwork.
 
-### Graphics
-- **Renderer** - Choose between DirectX 12, DirectX 11 and Vulkan, which can be switched while the game is running.
-- **Multisample Antialiasing (MSAA)** - Enables 2x, 4x or 8x MSAA to smooth jagged edges while preserving a sharp image. MSAA does not smooth alpha-tested edges such as fences and foliage.
-<div align="center">
-  <table>
-    <tr>
-      <td width="50%"><img width="512" src="https://github.com/user-attachments/assets/150a11f4-c437-4014-9ee2-b7ee1857713b"></td>
-      <td width="50%"><img width="512" src="https://github.com/user-attachments/assets/d84194f6-5175-4953-8390-df206cc6cedc"></td>
-    </tr>
-    <tr>
-      <td align="center">Off</td>
-      <td align="center">MSAA 8x</td>
-    </tr>
-  </table>
-</div>
+| | |
+| --- | --- |
+| <img src="docs/screenshots/dashboard-tile.jpg" width="400"> | <img src="docs/screenshots/title-screen.jpg" width="400"> |
+| The app on the Xbox dashboard, installed in Developer Mode. | Title screen at 60 fps. |
+| <img src="docs/screenshots/title-screen-prison.jpg" width="400"> | <img src="docs/screenshots/mission.jpg" width="400"> |
+| Title screen, prison corridor. | In a mission. |
+| <img src="docs/screenshots/game-mode-menu.jpg" width="400"> | <img src="docs/screenshots/settings-graphics.jpg" width="400"> |
+| Game mode menu. Solo and Coop are playable; Versus is cut from the Xbox version. | Recomp Settings, Graphics: the Series X preset that holds 60 fps (now the Xbox default). |
+| <img src="docs/screenshots/settings-display.jpg" width="400"> | |
+| Recomp Settings, Display. | |
 
-- **Subpixel Morphological Antialiasing (SMAA)** - Enables SMAA to smooth jagged edges across the whole frame with a softer image. SMAA also smooths alpha-tested edges such as fences and foliage, and can be combined with MSAA.
-<div align="center">
-  <table>
-    <tr>
-      <td width="50%"><img width="512" src="https://github.com/user-attachments/assets/daff599b-8bf2-4156-a3e3-a5f1ebd87617"></td>
-      <td width="50%"><img width="512" src="https://github.com/user-attachments/assets/5dc8e76a-fcd7-4b8e-9964-f76cc1cfdde3"></td>
-    </tr>
-    <tr>
-      <td align="center">Off</td>
-      <td align="center">SMAA</td>
-    </tr>
-  </table>
-</div>
+The settings photos are from the first test build. The Xbox build now hides the rows that do not apply on the
+console (Renderer, Monitor, Display Mode, Resolution, HDR Output).
 
+## What you need
 
-- **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures.
-<div align="center">
-  <table>
-    <tr>
-      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/594acdec-3a98-4dc5-ba6c-62e238db3895"></td>
-      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/7a55879d-4f1d-49db-98c2-c687b0213c3c"></td>
-    </tr>
-    <tr>
-      <td align="center">Off</td>
-      <td align="center">Anisotropic 16x</td>
-    </tr>
-  </table>
-</div>
+- An Xbox Series X or S in [Developer Mode](https://learn.microsoft.com/windows/uwp/xbox-apps/devkit-activation).
+- Your own copy of the game (USA/Europe release, `default.xbe` SHA-1 `91290baf93c2f6ae735a3106c48734665c826d84`), as
+  an ISO on a USB drive.
+- A GitHub account for a private repository. The build runs on GitHub Actions, so no Windows PC is needed.
 
-- **Shadow Resolution** - Raises the shadow resolution from the Xbox's 512x512 (default) up to 8192x8192.
-<div align="center">
-  <table>
-    <tr>
-      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/abda5e45-ce01-4f3b-a5ca-2e71de8d0c26"></td>
-      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/95d964c2-2f57-4e3e-aaf6-b652a70db091"></td>
-    </tr>
-    <tr>
-      <td align="center">512x512</td>
-      <td align="center">8192x8192</td>
-    </tr>
-  </table>
-</div>
+## Build and install
 
-- **Shadow Distance** - Increases the distance at which lights and their shadows turn off by up to 8x.
-<div align="center">
-  <table>
-    <tr>
-      <td width="50%"><img width="512" src="https://github.com/user-attachments/assets/2afe8ca6-e7f7-4279-950f-c41f3de23113"></td>
-      <td width="50%"><img width="512" src="https://github.com/user-attachments/assets/71d0f145-272b-4244-9af9-1e290466c669"></td>
-    </tr>
-    <tr>
-      <td align="center">Shadow Distance 1x</td>
-      <td align="center">Shadow Distance 8x</td>
-    </tr>
-  </table>
-</div>
+The steps are in [uwp/README.md](uwp/README.md#build-your-own-package). In short:
 
-- **Shadow Filter** - Choose between SM1.1, the Xbox shadow filter (default), and SM3 Soft, the Chaos Theory PC Shader Model 3 soft shadow filter.
-- **Ambient Occlusion** - Adds screen space ambient occlusion, creating soft contact shadows where surfaces meet. Choose between SSAO and GTAO.
-### Shader Model 3
-- **Shader Model** - Choose between Shader Model 1.1, the Xbox look, and Shader Model 3.0, which enables the Chaos Theory PC style features.
-<div align="center">
-  <table>
-    <tr>
-      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/52b7ed68-cb87-466e-847b-8364589a6d8b"></td>
-      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/d82cc615-ea9a-4621-991c-663e7d3bd242"></td>
-    </tr>
-    <tr>
-      <td align="center">Off</td>
-      <td align="center">On</td>
-    </tr>
-  </table>
-</div>
+1. Import this repository as a **private** repository.
+2. Add `.github/workflows/uwp-full.yml` from `uwp/ci/uwp-full.yml`, and upload your `assets/default.xbe`.
+3. GitHub Actions recompiles the XBE, builds `SCDA.exe` and `SCDA.dll`, and produces the signed package (artifact
+   `SCDA-msix`). The compiled game code is cached, so later builds skip the recompile.
+4. Install the package with the Xbox Device Portal (with its VCLibs dependency), and set the app type to **Game**.
+5. Start it, and pick your ISO from the USB drive. The choice is remembered.
 
-- **HDR Rendering** - Enables Shader Model 3 HDR rendering.
-- **Tone Mapping** - Enables Shader Model 3 tone mapping.
+The recommended Series X settings, which hold 60 fps, are the Xbox build's defaults. See
+[uwp/README.md](uwp/README.md#recommended-settings-xbox-series-x).
 
-### Textures
-- **Texture Replacement** - Replaces the game's textures with the `.dds` or `.png` images in the `textures\replacement` folder beside the exe.
-- **Texture Dumping** - Saves every texture the game uses into the `textures\dumps` folder beside the exe as you play.
-- **Dump Format** - Choose between PNG or DDS, which keeps the original compression and mipmaps.
+## What's new on Xbox
 
-### Input
-- **Mouse and Keyboard** - Full keyboard and mouse support with raw input, adjustable horizontal and vertical sensitivity, inverted look and rebindable controls.
-- **Controller** - Controller with SDL3 support, buttons can be rebound from the Controller page. Defaults match the Xbox layout.
+Items marked *(not yet tested on the console)* are in the code but have not been confirmed on a Series X yet.
 
-<div align="center">
-  <table>
-    <tr>
-      <td width="50%"><img width="512" src="https://github.com/user-attachments/assets/baec07ee-feb3-4748-a121-d1a5bf44e8d3"></td>
-      <td width="50%"><img width="512" src="https://github.com/user-attachments/assets/3b344418-9592-4e8d-b165-f64bdee8c311"></td>
-    </tr>
-    <tr>
-      <td align="center">Mouse and Keyboard</td>
-      <td align="center">Controller</td>
-    </tr>
-  </table>
-</div>
+**Runs on the console**
+- Starts and plays on an Xbox Series X in Developer Mode, with a controller, at 60 fps.
+- Graphics fixed for the console: the Direct3D 12 swap chain is created the way the Xbox requires, the shader
+  pipeline cache that made the console's driver stop the game is turned off, and tearing mode is off.
+- The 4 GB of memory the original Xbox game expects is reserved in a way the console allows.
+- Moving from the main menu into a mission restarts the app cleanly, as the game does on PC.
 
-### General
-- **Skip Intro** - Skips the intro logos.
-- **Pause On Focus Loss** - Pauses the game and its sound while the window is in the background or minimized.
-- **Co-op Support** - Co-op can be played online by directly connecting to a friend's IP address, over LAN, or in split-screen.
-- **Co-op Tick Rate** - Raises the co-op update rate, which is capped at 22 Hz in the original game, up to 142 Hz. Both players must use the same value.
-- **Co-op Min Input Delay** - Lowers the minimum input delay in co-op from the original 50 ms down to 0 ms. Both players must use the same value.
+**Game files and saves**
+- Pick your game ISO from a USB drive with the system file picker; it is remembered. Change it later in Recomp
+  Settings, General, Game ISO.
+- Save games to an external drive: Export Saves writes all saves to a `.scdasave` file on a USB drive, Import Saves
+  brings them back (current saves are backed up first). *(not yet tested on the console)*
 
-### Miscellaneous
-- **Boot Splash** - Place a `SplinterCell4Logo.png` (or `.bmp`) beside the exe to display a splash screen at launch.
-- **Custom Menu Cursor** - Place a `cursor.png` (or `cursor.dds`) beside the exe to replace the Windows arrow in the game's menus.
+**Settings and display**
+- A Series X preset that holds 60 fps is the default (see
+  [Recommended settings](uwp/README.md#recommended-settings-xbox-series-x)). Shadow Resolution 8192 is marked
+  "May be slow".
+- Settings that do not apply on a console are hidden: Renderer (Direct3D 12 only), Monitor, Display Mode,
+  Resolution, HDR Output, and FSR3.
+- Performance overlay: frame time graph, FPS, CPU, GPU frame time and memory use, off by default.
+  *(not yet tested on the console)*
+- Button prompts show the controller's buttons first, not PC keys. *(not yet tested on the console)*
 
-## Playing Online
-Co-op and Versus can be played online by connecting directly to the host's IP address. No third-party programs are needed.
-- Press F10 by default to open the Settings overlay.
-- Enter the host's IP address in **Coop Join IP** for Co-op or **Versus Join IP** for Versus.
-- From the Co-op or Versus menu, select LAN and join the host's session from the list.
+**Stability**
+- Problems show a dialog with what to do (Retry, Pick ISO, Exit) instead of the app closing, and crashes are written
+  to the log.
+- Versus is cut: choosing it shows a message and the game stays in its menu. *(not yet tested on the console)*
 
-### Hosting a Game Session
-As the host, you must port forward the following ports on your router so other players can connect to you:
+Details are in [uwp/README.md](uwp/README.md) and the [changelog](uwp/CHANGELOG.md).
 
-| Protocol | Port |
-|----------|------|
-| UDP      | 9100 |
-| UDP      | 1000 |
-| UDP      | 1010 |
+## Known issues
 
-> [!TIP]
-> If you're unable to port forward, such as when your connection is behind CGNAT, or would like to keep your IP address private, you can use a virtual LAN service to play together instead.
+The port is built on the PC version, so some text can still name keyboard keys, for example "Press (ENTER) to
+begin", Space or Shift. The prompts now start with controller buttons on Xbox and switch to keys only when a
+keyboard is used, but a key name can still show up in places. The default bindings on a controller:
 
-## System Requirements
-### Minimum
-- **OS**
-  - Windows 10 64-bit
-- **CPU** with 2 cores and support for SSE4.2 and POPCNT
-  - Intel Nehalem (Intel Core 1st Generation)
-  - AMD Bulldozer (AMD FX series)
-- **GPU** with support for Direct3D 11 or Direct3D 12
-  - NVIDIA GeForce GT 630 (Kepler)
-  - AMD Radeon HD 7750
-  - Intel HD Graphics 510 (Skylake)
-- **Memory**
-  - 4 GB
-- **Storage**
-  - 6 GB for the game files, the compiled game code, saves and shader cache
+| Key shown | Controller | Action |
+| --- | --- | --- |
+| Enter, Space | A | interact, confirm in menus |
+| Escape | Start (B goes back in menus) | pause |
+| Shift | Y | jump |
+| C | B | crouch |
+| E | X | use / equip |
+| Q | Left stick click | back to wall, switch hand |
+| Left mouse button | Right trigger | fire |
+| Right mouse button | Left trigger | alternate fire |
+| Ctrl | Left bumper | quick inventory |
+| F, V | Right bumper | co-op action / whistle picker |
+| F1 | View | OPSAT |
+| 1 | Right stick click | EEV vision, zoom, sniper |
+| 2, 3, 4, 5 | D-pad left, right, up, down | night, thermal, EMF, sticky cam vision |
 
-## Building
-### 1. Clone the Repository
-Clone this repository using [Git](https://git-scm.com/).
-```
-git clone https://github.com/TGP482/SCDA-XBERecomp.git
-```
+The items marked *(not yet tested on the console)* above, and the hidden settings rows, still need a check on the
+console.
 
-### 2. Add the Required Game Files
-Place your extracted game data files in the `assets` folder. `default.xbe` and `sc4_adv.xbe` must be there, with the `Default`, `Media` and `adv` folders beside them.
+## How this port was made
 
-> [!NOTE]
-> Building does not support the ISO format, so the files must be extracted. ISOs only work for playing.
+A summary of the main steps:
 
-### 3. Install Dependencies
-Install [Visual Studio 2022](https://visualstudio.microsoft.com/downloads/) and select the following **Workloads** and **Individual components**:
-- Desktop development with C++
-- C++ Clang tools for Windows
-- C++ CMake tools for Windows
+1. **Win32 to UWP.** The PC host is a Win32 program. On the console, a UWP app runs in an app container that has no
+   windows, process creation or ordinary file access. A small shim layer (`uwp/shim`) maps the Win32 calls the host
+   uses to their app-container forms (`FromApp` memory calls, `CreateFile2`, `LoadPackagedLibrary`), and a CoreWindow
+   app (`uwp/src`) replaces the Win32 window and main loop.
+2. **Controllers.** SDL has no UWP support, so controllers go through Windows.Gaming.Input behind a small SDL3
+   stand-in, with the same bindings and rumble as on PC.
+3. **Guest memory.** The game expects the Xbox's address space at a fixed place. On the console, the 4 GB guest space
+   is reserved as placeholder memory and mapped in parts (`VirtualAlloc2FromApp`, `MapViewOfFile3FromApp`).
+4. **Direct3D 12 on the console.** The swap chain is created on the CoreWindow's thread, tearing is off, and the D3D12
+   pipeline library is disabled because the console's driver removes the device when it is used. Direct3D 11,
+   Vulkan and FSR 3 are not built.
+5. **Game files from USB.** The system file picker opens the ISO from a USB drive, and the app keeps access to it
+   across launches. Startup problems show a dialog (Retry, Pick ISO, Exit) instead of closing the app.
+6. **Relaunches.** The game restarts itself between the front end and a mission. On the console, this goes through
+   `CoreApplication::RequestRestartAsync`.
+7. **Game code built privately.** On PC, the game code is compiled on the player's PC at first start, which is not
+   possible on a console. Here it is compiled ahead of time into `SCDA.dll` by a GitHub Actions workflow in your own
+   private repository, from your own XBE, and packaged with the app.
 
-> [!TIP]
-> `build.bat` offers to install the Clang and CMake components for you if they're missing.
+The changes from the PC build are listed in [uwp/README.md](uwp/README.md#what-changes-from-the-pc-build). The
+version history is in [uwp/CHANGELOG.md](uwp/CHANGELOG.md).
 
-### 4. Build the Project
-- Run `build.bat`. The first build recompiles the entire game and can take 30 to 90 minutes on weaker systems.
-- When it finishes, run `out\build\release\SCDA.exe`.
+## Credits
+
+**Xbox UWP port:** Amine ([aminerochdi1](https://github.com/aminerochdi1)), with Claude (Anthropic).
+
+**SCDA-XBERecomp**, the recompilation this port is built on: TGP482 and Joshhhuaaa, under the MIT License.
+The recompiler comes from TGP482's [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp).
+
+[xbased](https://github.com/crazyriddler/xbased) showed that an app on Xbox Developer Mode can reserve the memory a
+guest needs. It was used as a reference only, and none of its code is included.
+
+Splinter Cell and Double Agent are trademarks of Ubisoft. This project is not affiliated with or endorsed by Ubisoft
+or Microsoft.
+
+## Third party software
+
+The licence texts are in [THIRD_PARTY.txt](THIRD_PARTY.txt).
+
+Used by the Xbox build:
+
+| Software | Use | Licence |
+| --- | --- | --- |
+| [toml++](https://github.com/marzer/tomlplusplus) | settings files | MIT |
+| [Dear ImGui](https://github.com/ocornut/imgui) | settings overlay | MIT |
+| [AMD FidelityFX CAS](https://github.com/GPUOpen-Effects/FidelityFX-CAS) | sharpening shader | MIT |
+| [XbSymbolDatabase](https://github.com/Cxbx-Reloaded/XbSymbolDatabase) | XDK function names in `config/xdk_symbols*.toml` | MIT |
+| [Zydis](https://github.com/zyantific/zydis) and [Zycore](https://github.com/zyantific/zycore-c) | x86 decoder of the recompiler (private build only) | MIT |
+| [C++/WinRT](https://github.com/microsoft/cppwinrt) | Windows Runtime calls, from the Windows SDK | MIT |
+
+Used by the PC build only, not built for Xbox:
+
+| Software | Licence |
+| --- | --- |
+| [SDL](https://github.com/libsdl-org/SDL) | zlib |
+| [Opus](https://github.com/xiph/opus) | BSD 3-Clause |
+| [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) | MIT |
+| [AMD FSR SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) | MIT |
+| [DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler) | University of Illinois/NCSA and MIT (`dxil.dll`: Microsoft Software License Terms) |
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

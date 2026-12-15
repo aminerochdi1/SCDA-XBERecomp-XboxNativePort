@@ -252,6 +252,14 @@ void OpenKeys(const std::filesystem::path& path) {
 
 void OpenLibrary(ID3D12Device* dev, const std::filesystem::path& path) {
     Library& l = L();
+#if SCDA_UWP
+    // the console's driver removes the device on CreatePipelineLibrary (DXGI_ERROR_DRIVER_INTERNAL_ERROR right after
+    // it): pipelines are built from the shader cache each start instead
+    (void)dev;
+    (void)path;
+    LOGR("pipeline cache: off on Xbox");
+    return;
+#endif
     ComPtr<ID3D12Device1> dev1;
     if (FAILED(dev->QueryInterface(IID_PPV_ARGS(&dev1)))) {
         LOGW("pipeline cache: no ID3D12Device1");

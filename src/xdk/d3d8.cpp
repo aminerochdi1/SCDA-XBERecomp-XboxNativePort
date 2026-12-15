@@ -253,11 +253,18 @@ HLE_STDCALL(Direct3D_CreateDevice, 6) {
         if (!g_backend->Init(w, h)) {
             LOGE("d3d: renderer init failed");
             // no owner window, as this runs on the title's thread and the window may already be fullscreen over the box
+#if SCDA_UWP
+            // the console's GPU is fixed: the reason from the log says more than driver advice
+            wchar_t text[600];
+            std::swprintf(text, std::size(text), L"%hs could not be started on this console.\n\n%hs",
+                          app::RendererName(renderer), logx::RecentErrors().c_str());
+#else
             wchar_t text[160];
             std::swprintf(text, std::size(text),
                           L"%hs could not be started. "
                           L"Make sure your graphics card supports it and its driver is up to date.",
                           app::RendererName(renderer));
+#endif
             MessageBoxW(nullptr, text, L"Splinter Cell: Double Agent", MB_ICONERROR | MB_TOPMOST);
             Shutdown(1);
         }

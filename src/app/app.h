@@ -17,6 +17,17 @@ namespace app {
 
 inline constexpr int kVersion = 3;  // release number, the GitHub release tag is V<number>
 inline constexpr uint32_t kFpsCapRefresh = 1;  // fps_cap: the monitor's refresh rate
+
+// the Xbox build's defaults are the Series X preset that holds 60 fps (shader model 3.0, HDR rendering and tone
+// mapping, SMAA, 16x anisotropic, 4096 shadows at 8x distance); the PC build keeps the console's look
+#if SCDA_UWP
+inline constexpr bool kXboxPreset = true;
+#else
+inline constexpr bool kXboxPreset = false;
+#endif
+inline constexpr uint32_t kDefaultShaderModel = kXboxPreset ? 3 : 1;
+inline constexpr uint32_t kDefaultShadowResolution = kXboxPreset ? 4096 : 512;
+inline constexpr uint32_t kDefaultShadowDistance = kXboxPreset ? 8 : 1;
 // versus caps top out here, as SCCT PC versus, so a player's net traffic stays bounded; UNLIMITED lifts it
 inline constexpr uint32_t kVersusMaxFps = 240;
 
@@ -49,22 +60,23 @@ struct Settings {
     uint32_t brightness = 50;        // 0 to 100 as SCCT PC's sliders, 50 each leaves the picture alone
     uint32_t contrast = 50;
     bool fps_counter = false;
+    bool perf_overlay = false;       // frame time graph, CPU, GPU and memory in a corner (the Xbox build's menu)
     uint32_t fmv_scale = 0;          // full screen movies on a wider screen: 0 fill it, 1 in a 4:3 frame
     uint32_t colour_blind = 0;       // 0 off, 1 protanopia, 2 deuteranopia, 3 tritanopia
     bool vsync = true;
     bool hdr_output = true;          // HDR10 on a display with Windows HDR on
     Renderer renderer = DefaultRenderer();
-    uint32_t aniso = 0;              // 0 as the game asks
+    uint32_t aniso = kXboxPreset ? 16 : 0;  // 0 as the game asks
     uint32_t msaa = 0;               // samples a pixel of the scene, 0 off
     bool taa = false;                // temporal anti aliasing in place of MSAA, over the view before its post effects
     bool fsr = false;                // AMD FSR 3 in place of MSAA, the view drawn at the render resolution and upscaled
-    bool smaa = false;               // over the finished frame, HUD included; combines with msaa
-    uint32_t shadow_resolution = 512;  // shadow map edge, 0 follows the render scale; 512 is the console's, edge blur included
-    uint32_t shadow_distance = 1;    // lights and their shadows turn off this many times further away, 1 to 8
+    bool smaa = kXboxPreset;               // over the finished frame, HUD included; combines with msaa
+    uint32_t shadow_resolution = kDefaultShadowResolution;  // shadow map edge, 0 follows the render scale; 512 is the console's, edge blur included
+    uint32_t shadow_distance = kDefaultShadowDistance;    // lights and their shadows turn off this many times further away, 1 to 8
     uint32_t shadow_filter = 1;      // 1 the console's shadow edge blur, 3 Chaos Theory's shader model 3 soft filter
-    uint32_t shader_model = 1;       // 3 turns on the Chaos Theory PC style features below, 1 is the console's look
-    bool hdr_rendering = false;
-    bool tone_mapping = false;
+    uint32_t shader_model = kDefaultShaderModel;       // 3 turns on the Chaos Theory PC style features below, 1 is the console's look
+    bool hdr_rendering = kXboxPreset;
+    bool tone_mapping = kXboxPreset;
     uint32_t ambient_occlusion = 0;  // screen space, from the scene's depth: 0 off, 1 SSAO, 2 GTAO
     bool async_shaders = true;       // a draw whose pipeline needs compiling is skipped until the build threads have it; scda.toml only
     bool custom_textures = true;     // images in textures\replacement\ beside the exe replace the game's
@@ -180,6 +192,8 @@ void DrawUi();
 inline std::atomic<bool> g_hdr_display{false};
 // frames shown a second, from the renderer
 inline std::atomic<float> g_fps{0};
+// the GPU's time for the last measured frame in ms, from the Direct3D 12 renderer's timestamps; negative unknown
+inline std::atomic<float> g_gpu_ms{-1};
 // the frame rate in the game's font, from the image's Magma frame hook
 void DrawFps(X86Context& ctx);
 // "XBE Recomp V<kVersion>" bottom right, from the game mode page draw

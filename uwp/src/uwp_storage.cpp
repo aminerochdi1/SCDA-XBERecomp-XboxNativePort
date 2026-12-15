@@ -79,6 +79,7 @@ FileOpenPicker MakePicker() {
 }  // namespace
 
 void SetDispatcher(CoreDispatcher const& dispatcher) { g_dispatcher = dispatcher; }
+CoreDispatcher Dispatcher() { return g_dispatcher; }
 
 std::filesystem::path PickedIso() {
     if (g_iso) return g_iso_path;
@@ -91,7 +92,7 @@ std::filesystem::path PickedIso() {
                                          : std::filesystem::path(std::wstring_view(file.Path()));
     } catch (winrt::hresult_error const& e) {
         // a USB drive that is not plugged in: the entry stays for the next launch, the picker asks meanwhile
-        LOGW("game: the picked disc image is not available: %ls", e.message().c_str());
+        LOGR("Game: the picked disc image is not available: %ls", e.message().c_str());
         return {};
     }
     return g_iso_path;

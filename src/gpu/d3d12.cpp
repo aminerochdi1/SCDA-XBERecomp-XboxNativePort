@@ -38,6 +38,23 @@
 #include "app/app.h"
 #include "core/log.h"
 #include "gpu/backend.h"
+#if SCDA_UWP
+#include "uwp_platform.h"
+// each start-up step in the log at once: a crash there leaves the last one written
+#define UWP_STEP(what) (LOGR("d3d12: %s", what), logx::Flush())
+// the device lost already (DXGI_ERROR_DEVICE_REMOVED from then on): why, in the log
+#define UWP_REMOVED(what)                                                                                           \
+    do {                                                                                                           \
+        HRESULT _why = dev_ ? dev_->GetDeviceRemovedReason() : S_OK;                                               \
+        if (FAILED(_why)) {                                                                                        \
+            LOGE("d3d12: device removed after %s (reason 0x%08x)", what, unsigned(_why));                         \
+            return false;                                                                                          \
+        }                                                                                                          \
+    } while (0)
+#else
+#define UWP_REMOVED(what) ((void)0)
+#define UWP_STEP(what) ((void)0)
+#endif
 #include "gpu/backend_common.h"
 #include "gpu/cas_shader.h"
 #include "gpu/fsr.h"
@@ -444,7 +461,7 @@ private:
     uint32_t CreateHeap(D3D12_DESCRIPTOR_HEAP_TYPE t, uint32_t n, bool visible, ComPtr<ID3D12DescriptorHeap>& out);
     void CreateBackBufferViews();
     bool CreateRootSignature();
-    void CreateFrames();
+    bool CreateFrames();
     void CreateGammaLut();
     void LoadSettings();
     void LatchFeatureSettings(const app::Settings& set);
@@ -706,26 +723,51 @@ private:
     uint64_t presents_ = 0;
     std::chrono::steady_clock::time_point fps_t_ = std::chrono::steady_clock::now();
     uint64_t fps_n_ = 0;
+    // GPU frame time for the performance overlay: timestamps at a frame's first and last command, read back
+    // kFrames later when its fence has passed
+    ComPtr<ID3D12QueryHeap> ts_heap_;
+    ComPtr<ID3D12Resource> ts_rb_;
+    const uint64_t* ts_map_ = nullptr;
+    uint64_t ts_freq_ = 0;
+    bool ts_begun_[kFrames] = {};
+    bool ts_done_[kFrames] = {};
+    void CreateTimestamps();
 };
 
 bool D3D12Backend::Init(uint32_t width, uint32_t height) {
     guest_w_ = width;
     guest_h_ = height;
     HWND hwnd = static_cast<HWND>(app::Window());
+    UWP_STEP("fsr");
     fsr::Load();
+    UWP_STEP("device");
     if (!CreateDevice()) return false;
+    UWP_REMOVED("device");
     fsr::SetDevice(dev_.Get());
+    UWP_STEP("swap chain");
     if (!CreateSwapChain(hwnd)) return false;
+    UWP_REMOVED("swap chain");
+    UWP_STEP("heaps and back buffers");
     CreateHeaps();
     CreateBackBufferViews();
+    UWP_REMOVED("heaps and back buffers");
+    UWP_STEP("root signature");
     if (!CreateRootSignature()) return false;
-    CreateFrames();
+    UWP_REMOVED("root signature");
+    UWP_STEP("frames");
+    if (!CreateFrames()) return false;
     CreateGammaLut();
+    UWP_REMOVED("frames");
+    UWP_STEP("imgui");
     ImGui_ImplDX12_Init(dev_.Get(), kFrames, DXGI_FORMAT_B8G8R8A8_UNORM, ui_heap_.Get(),
                         ui_heap_->GetCPUDescriptorHandleForHeapStart(), ui_heap_->GetGPUDescriptorHandleForHeapStart());
+    UWP_STEP("settings");
     LoadSettings();
+    UWP_STEP("pipelines");
     WarmPipelines();
+    UWP_STEP("first frame");
     Begin();
+    UWP_STEP("ready");
     ready_ = true;
     LOGI("d3d12: %ux%u guest, %ux%u window, render scale %.3f", width, height, bb_w_, bb_h_, scale_);
     return true;
@@ -765,14 +807,53 @@ bool D3D12Backend::CreateDevice() {
     DXGI_ADAPTER_DESC1 ad{};
     if (adapter) adapter->GetDesc1(&ad);
     LOGR("D3D12 adapter: %ls", adapter ? ad.Description : L"default");
+#if SCDA_UWP
+    {
+        D3D12_FEATURE_DATA_D3D12_OPTIONS o{};
+        D3D12_FEATURE_DATA_ROOT_SIGNATURE rsv{D3D_ROOT_SIGNATURE_VERSION_1_1};
+        D3D12_FEATURE_DATA_SHADER_MODEL sm{D3D_SHADER_MODEL_6_0};
+        dev_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &o, sizeof(o));
+        if (FAILED(dev_->CheckFeatureSupport(D3D12_FEATURE_ROOT_SIGNATURE, &rsv, sizeof(rsv))))
+            rsv.HighestVersion = D3D_ROOT_SIGNATURE_VERSION_1_0;
+        if (FAILED(dev_->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof(sm))))
+            sm.HighestShaderModel = D3D_SHADER_MODEL_5_1;
+        LOGR("d3d12: binding tier %d, root signature 0x%x, shader model 0x%x", int(o.ResourceBindingTier),
+             unsigned(rsv.HighestVersion), unsigned(sm.HighestShaderModel));
+    }
+#endif
     D3D12_COMMAND_QUEUE_DESC qd{};
     qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-    dev_->CreateCommandQueue(&qd, IID_PPV_ARGS(&queue_));
+    if (FAILED(dev_->CreateCommandQueue(&qd, IID_PPV_ARGS(&queue_)))) {
+        LOGE("d3d12: no command queue");
+        return false;
+    }
     ComPtr<IDXGIFactory5> f5;
     BOOL tear = FALSE;
     if (SUCCEEDED(factory_.As(&f5))) f5->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &tear, sizeof(tear));
+#if SCDA_UWP
+    tear = FALSE;  // the console presents to its own compositor: no tearing flags on a CoreWindow swap chain
+#endif
     tearing_ = tear;
+    CreateTimestamps();
     return true;
+}
+
+void D3D12Backend::CreateTimestamps() {
+    if (FAILED(queue_->GetTimestampFrequency(&ts_freq_)) || !ts_freq_) return;
+    D3D12_QUERY_HEAP_DESC qh{D3D12_QUERY_HEAP_TYPE_TIMESTAMP, 2 * kFrames, 0};
+    D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_READBACK};
+    D3D12_RESOURCE_DESC bd = BufferDesc(2 * kFrames * sizeof(uint64_t));
+    void* map = nullptr;
+    if (FAILED(dev_->CreateQueryHeap(&qh, IID_PPV_ARGS(&ts_heap_))) ||
+        FAILED(dev_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                             IID_PPV_ARGS(&ts_rb_))) ||
+        FAILED(ts_rb_->Map(0, nullptr, &map))) {
+        ts_heap_.Reset();
+        ts_rb_.Reset();
+        LOGR("d3d12: no GPU timestamps, the performance overlay shows no GPU time");
+        return;
+    }
+    ts_map_ = static_cast<const uint64_t*>(map);
 }
 
 bool D3D12Backend::CreateSwapChain(HWND hwnd) {
@@ -791,11 +872,16 @@ bool D3D12Backend::CreateSwapChain(HWND hwnd) {
     sd.Flags = tearing_ ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
     ComPtr<IDXGISwapChain1> sc1;
 #if SCDA_UWP
-    // the CoreWindow's ABI pointer stands in for the HWND (uwp_main.cpp); a CoreWindow swap chain scales to fit
+    // the CoreWindow's ABI pointer stands in for the HWND (uwp_main.cpp); a CoreWindow swap chain scales to fit.
+    // Made on the UI thread, the CoreWindow's own (this runs on the title's); presenting from here is fine.
     sd.Scaling = DXGI_SCALING_STRETCH;
-    if (FAILED(factory_->CreateSwapChainForCoreWindow(queue_.Get(), reinterpret_cast<IUnknown*>(hwnd), &sd, nullptr,
-                                                      &sc1))) {
-        LOGE("d3d12: no swap chain");
+    LOGR("d3d12: swap chain %ux%u, %u buffers, tearing %d", sd.Width, sd.Height, sd.BufferCount, int(tearing_));
+    HRESULT hr = E_FAIL;
+    uwp::RunOnUi([&] {
+        hr = factory_->CreateSwapChainForCoreWindow(queue_.Get(), reinterpret_cast<IUnknown*>(hwnd), &sd, nullptr, &sc1);
+    });
+    if (FAILED(hr)) {
+        LOGE("d3d12: no swap chain (0x%08x)", unsigned(hr));
         return false;
     }
     sc1.As(&swap_);
@@ -862,23 +948,40 @@ bool D3D12Backend::CreateRootSignature() {
     ComPtr<ID3DBlob> rs;
     ComPtr<ID3DBlob> err;
     if (FAILED(D3D12SerializeRootSignature(&rsd, D3D_ROOT_SIGNATURE_VERSION_1, &rs, &err))) return false;
-    dev_->CreateRootSignature(0, rs->GetBufferPointer(), rs->GetBufferSize(), IID_PPV_ARGS(&root_));
+    HRESULT hr = dev_->CreateRootSignature(0, rs->GetBufferPointer(), rs->GetBufferSize(), IID_PPV_ARGS(&root_));
+    if (FAILED(hr)) {
+        LOGE("d3d12: root signature failed (0x%08x)", unsigned(hr));
+        return false;
+    }
+    UWP_REMOVED("creating the root signature");
+    UWP_STEP("shader and pipeline cache");
     cache::Open(dev_.Get(), Hash(rs->GetBufferPointer(), rs->GetBufferSize()));
     return true;
 }
 
-void D3D12Backend::CreateFrames() {
+bool D3D12Backend::CreateFrames() {
+    // each call checked: a failed one leaves a null that the next would use
+    auto ok = [&](HRESULT hr, const char* what) {
+        if (SUCCEEDED(hr)) return true;
+        LOGE("d3d12: %s failed (0x%08x, device 0x%08x)", what, unsigned(hr), unsigned(dev_->GetDeviceRemovedReason()));
+        return false;
+    };
     for (auto& f : frames_) {
-        dev_->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&f.alloc));
+        if (!ok(dev_->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&f.alloc)), "command allocator"))
+            return false;
         D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_UPLOAD};
         D3D12_RESOURCE_DESC bd = BufferDesc(kUploadSize);
-        dev_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-                                      IID_PPV_ARGS(&f.upload));
-        f.upload->Map(0, nullptr, reinterpret_cast<void**>(&f.map));
+        if (!ok(dev_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                                              IID_PPV_ARGS(&f.upload)),
+                "upload buffer") ||
+            !ok(f.upload->Map(0, nullptr, reinterpret_cast<void**>(&f.map)), "upload map"))
+            return false;
     }
-    dev_->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_));
+    if (!ok(dev_->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_)), "fence")) return false;
     event_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    dev_->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, frames_[0].alloc.Get(), nullptr, IID_PPV_ARGS(&cl_));
+    return ok(dev_->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, frames_[0].alloc.Get(), nullptr,
+                                      IID_PPV_ARGS(&cl_)),
+              "command list");
 }
 
 // gamma ramp as a 256 x 1 lookup
@@ -3283,6 +3386,17 @@ void D3D12Backend::ResetFrame() {
     f.srv = 0;
     cl_->Reset(f.alloc.Get(), nullptr);
     Begin();
+    if (ts_map_) {
+        uint32_t slot = uint32_t(frame_ % kFrames);
+        // this slot's last frame is done on the GPU (its fence passed above)
+        if (ts_done_[slot]) {
+            uint64_t a = ts_map_[slot * 2], b = ts_map_[slot * 2 + 1];
+            if (b > a) app::g_gpu_ms = float(double(b - a) * 1000.0 / double(ts_freq_));
+        }
+        ts_done_[slot] = false;
+        cl_->EndQuery(ts_heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, slot * 2);
+        ts_begun_[slot] = true;
+    }
 }
 
 void D3D12Backend::CountFps() {
@@ -3318,6 +3432,13 @@ void D3D12Backend::Present(const Surface& front, bool pillarbox) {
     skipped_frame_ = false;
     uint32_t bi = swap_->GetCurrentBackBufferIndex();
     if (!hold) DrawFrame(t, pillarbox, bi);
+    if (uint32_t slot = uint32_t(frame_ % kFrames); ts_map_ && ts_begun_[slot]) {
+        cl_->EndQuery(ts_heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, slot * 2 + 1);
+        cl_->ResolveQueryData(ts_heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, slot * 2, 2, ts_rb_.Get(),
+                              slot * 2 * sizeof(uint64_t));
+        ts_begun_[slot] = false;
+        ts_done_[slot] = true;
+    }
     Submit(false);
     present_fence_[presents_ % (kFrames + 1)].store(fence_value_);
     if (!hold) {

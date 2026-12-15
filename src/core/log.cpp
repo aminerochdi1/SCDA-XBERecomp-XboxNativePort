@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
+#include <iterator>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -51,6 +52,10 @@ void Init(const std::string& dir, const std::string& prefix, bool append) {
 
 const std::string& Path() { return g_path; }
 
+std::string g_last_error;  // guarded by g_mutex
+std::string g_recent[6];   // a ring of the newest error lines, guarded by g_mutex
+size_t g_recent_next = 0;
+
 void Write(Level lv, const char* fmt, ...) {
     if (!kVerbose && lv < Level::Error) return;
     char msg[4096];
@@ -62,6 +67,10 @@ void Write(Level lv, const char* fmt, ...) {
     static const char* names[] = {"debug", "info", "warn", "error", "info"};
     auto tid = std::hash<std::thread::id>()(std::this_thread::get_id()) & 0xFFFF;
     std::lock_guard<std::mutex> lock(g_mutex);
+    if (lv == Level::Error) {
+        g_last_error = msg;
+        g_recent[g_recent_next++ % std::size(g_recent)] = msg;
+    }
     char line[4300];
     int n = kVerbose ? std::snprintf(line, sizeof(line), "[%9.3f] [%s] [t%04zx] %s\n", t, names[int(lv)], size_t(tid), msg)
                      : std::snprintf(line, sizeof(line), "[%9.3f] %s%s\n", t, lv == Level::Error ? "error: " : "", msg);
@@ -71,6 +80,21 @@ void Write(Level lv, const char* fmt, ...) {
         if (lv >= Level::Warn) std::fflush(g_file);
     }
     std::fwrite(line, 1, size_t(n), stderr);
+}
+
+std::string LastError() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_last_error;
+}
+
+std::string RecentErrors() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    std::string out;
+    for (size_t i = 0; i < std::size(g_recent); i++) {
+        const std::string& e = g_recent[(g_recent_next + i) % std::size(g_recent)];
+        if (!e.empty()) out += e + "\n";
+    }
+    return out;
 }
 
 void Flush() {

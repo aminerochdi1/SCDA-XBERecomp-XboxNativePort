@@ -1,6 +1,10 @@
 // XAPI functions that talk to hardware: controller ports and the hard disk cache partition
 #include <chrono>
 
+#if SCDA_UWP
+#include <cctype>
+#include "uwp_platform.h"
+#endif
 #include "core/input.h"
 #include "xdk/hle.h"
 
@@ -130,5 +134,11 @@ X86_FUNC(GUEST(XLaunchNewImageA)) {
         return;
     }
     LOGW("xapi: launch of %s refused, it is not recompiled", path.c_str());
+#if SCDA_UWP
+    std::string lower = path;
+    for (char& c : lower) c = char(std::tolower(uint8_t(c)));
+    if (lower.find("sc4_adv.xbe") != std::string::npos)
+        uwp::Message(L"Versus is not part of the Xbox version. Single player and co-op are.", L"Versus");
+#endif
     Return(ctx, 2, 2);  // ERROR_FILE_NOT_FOUND
 }

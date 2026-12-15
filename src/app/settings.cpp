@@ -34,7 +34,7 @@ const char* kModes[] = {"fullscreen", "windowed", "borderless"};
 // by Renderer
 const char* kRenderers[] = {"d3d11", "d3d12", "vulkan"};
 
-Renderer ParseRenderer(const toml::table& t, Renderer fallback) {
+[[maybe_unused]] Renderer ParseRenderer(const toml::table& t, Renderer fallback) {
     std::string name = t["renderer"].value_or(std::string());
     for (uint32_t i = 0; i < std::size(kRenderers); i++) {
         if (name == kRenderers[i]) return Renderer(i);
@@ -86,6 +86,9 @@ void LoadGyro(const toml::table& t, gyro::Settings& g) {
 
 // Wine and Proton run Vulkan natively and Direct3D through a translation layer
 Renderer DefaultRenderer() {
+#if SCDA_UWP
+    return Renderer::D3D12;  // the Xbox build has no Direct3D 11 or Vulkan
+#endif
     if (GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version")) return Renderer::Vulkan;
     return gpu::D3D12Supported() ? Renderer::D3D12 : Renderer::D3D11;
 }
@@ -115,15 +118,23 @@ void Load() {
     s.brightness = std::min(t["brightness"].value_or(s.brightness), 100u);
     s.contrast = std::min(t["contrast"].value_or(s.contrast), 100u);
     s.fps_counter = t["fps_counter"].value_or(s.fps_counter);
+    s.perf_overlay = t["performance_overlay"].value_or(s.perf_overlay);
     s.fmv_scale = std::min(t["fmv_scale"].value_or(s.fmv_scale), 1u);
     s.colour_blind = std::min(t["colour_blind"].value_or(s.colour_blind), 3u);
     s.vsync = t["vsync"].value_or(s.vsync);
     s.hdr_output = t["hdr_output"].value_or(s.hdr_output);
+#if SCDA_UWP
+    s.renderer = Renderer::D3D12;  // ignore a PC settings file's d3d11 or vulkan
+#else
     s.renderer = ParseRenderer(t, s.renderer);
+#endif
     s.aniso = t["anisotropic_filtering"].value_or(s.aniso);
     s.msaa = t["msaa"].value_or(s.msaa);
     s.taa = t["taa"].value_or(s.taa);
     s.fsr = t["fsr"].value_or(s.fsr);
+#if SCDA_UWP
+    s.fsr = false;  // FSR3 isn't built for Xbox
+#endif
     if (s.fsr) s.taa = false;
     if (s.taa || s.fsr) s.msaa = 0;
     s.smaa = t["smaa"].value_or(s.smaa);
@@ -207,6 +218,7 @@ toml::table Table() {
                   {"brightness", int64_t(s.brightness)},
                   {"contrast", int64_t(s.contrast)},
                   {"fps_counter", s.fps_counter},
+                  {"performance_overlay", s.perf_overlay},
                   {"fmv_scale", int64_t(s.fmv_scale)},
                   {"colour_blind", int64_t(s.colour_blind)},
                   {"vsync", s.vsync},

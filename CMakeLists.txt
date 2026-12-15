@@ -16,6 +16,12 @@ if(SCDA_UWP)
     include(uwp/uwp.cmake)
     return()
 endif()
+# the recompiler alone (a desktop tool), for the UWP port's private build: see uwp/recomp.cmake
+option(SCDA_RECOMP_ONLY "Build xbe_recomp alone" OFF)
+if(SCDA_RECOMP_ONLY)
+    include(uwp/recomp.cmake)
+    return()
+endif()
 
 include(FetchContent)
 set(ZYDIS_BUILD_TOOLS OFF CACHE BOOL "" FORCE)

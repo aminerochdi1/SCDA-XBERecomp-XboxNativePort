@@ -1,6 +1,7 @@
 // the options panel on F10
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -9,6 +10,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -59,6 +61,8 @@ constexpr uint32_t kAudioOutputs[] = {audio::kOutputAuto, audio::kOutputMono, au
 const char* const kAudioOutputNames[] = {"AUTOMATIC", "MONO", "2.0 STEREO", "5.1 SURROUND"};
 constexpr uint32_t kShadowSizes[] = {0, 512, 1024, 2048, 4096, 8192};
 constexpr uint32_t kShadowDistances[] = {1, 2, 4, 8};
+// on Xbox 8192 shadows drop below 60 fps on a Series X and are marked; on PC nothing is
+constexpr uint32_t kHeavyShadowSize = kXboxPreset ? 8192 : ~0u;
 constexpr uint32_t kFpsCaps[] = {30, 60, 75, 90, 120, 144, 165, 240, 360, kFpsCapRefresh, 0};
 constexpr uint32_t kVersusFpsCaps[] = {30, 60, 75, 90, 120, 144, 165, kVersusMaxFps, kFpsCapRefresh, 0};
 // co-op steps last whole ms, so each rate is the top of its step: 1000/rate rounds down to the same period
@@ -328,7 +332,7 @@ enum RowId {
     kSniperSensitivity, kFmvScale, kColourBlind, kAimHorizontal, kAimVertical, kInvertMouseX, kInvertPadX, kInvertPadY,
     kSensitivityVertical, kPadDeadZone, kPadHorizontal, kPadVertical, kPadAimHorizontal, kPadAimVertical,
     kVibration, kGyroAiming, kGyroSensitivity, kGyroAxis, kGyroButton, kGyroButtonMode, kGyroRecenter, kGyroCalibrate,
-    kTextureReplacement, kTextureDumping, kDumpFormat, kRenderer
+    kTextureReplacement, kTextureDumping, kDumpFormat, kRenderer, kPerfOverlay, kGameIso, kExportSaves, kImportSaves
 };
 
 using rows::Kind;
@@ -345,6 +349,18 @@ bool VersusHides(int id) {
            id == kShadowDistance || id == kShadowFilter || id == kTickRate || id == kInputDelay || IsGyroRow(id);
 }
 
+// on Xbox: only the Direct3D 12 renderer is built, the console picks the output (monitor, mode, resolution) and
+// the swap chain has no HDR output yet, so those rows are hidden there
+bool RowHidden(int id) {
+#if SCDA_UWP
+    if (id == kRenderer || id == kMonitor || id == kDisplayMode || id == kResolution || id == kHdrOutput) return true;
+#else
+    // the Xbox build's own rows: performance overlay, disc image and save games on a USB drive
+    if (id == kPerfOverlay || id == kGameIso || id == kExportSaves || id == kImportSaves) return true;
+#endif
+    return VersusHides(id);
+}
+
 constexpr Row kSettingsRows[] = {
     {Kind::Heading, -1, "DISPLAY"},
     {Kind::Value, kMonitor, "MONITOR"},
@@ -358,6 +374,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kHdrOutput, "HDR OUTPUT"},
     {Kind::Value, kMaxFps, "MAX FRAME RATE"},
     {Kind::Value, kFpsCounter, "FPS COUNTER"},
+    {Kind::Value, kPerfOverlay, "PERFORMANCE OVERLAY"},
     {Kind::Value, kFmvScale, "FMV SCALE"},
     {Kind::Value, kColourBlind, "COLOUR BLIND MODE"},
     {Kind::Heading, -1, "GRAPHICS"},
@@ -382,6 +399,9 @@ constexpr Row kSettingsRows[] = {
     {Kind::Text, kJoinIp, kVersus ? "VERSUS JOIN IP" : "COOP JOIN IP"},
     {Kind::Value, kMicrophone, "MICROPHONE"},
     {Kind::Value, kPushToTalk, "PUSH TO TALK"},
+    {Kind::Value, kGameIso, "GAME ISO"},
+    {Kind::Value, kExportSaves, "EXPORT SAVES"},
+    {Kind::Value, kImportSaves, "IMPORT SAVES"},
     {Kind::Heading, -1, "INPUT DEVICES"},
     {Kind::Value, kPlayer1, "PLAYER 1"},
     {Kind::Value, kPlayer2, "PLAYER 2"},
@@ -458,6 +478,7 @@ bool* ToggleFlag(Settings& s, int id) {
     switch (id) {
         case kVsync: return &s.vsync;
         case kFpsCounter: return &s.fps_counter;
+        case kPerfOverlay: return &s.perf_overlay;
         case kHdr: return &s.hdr_rendering;
         case kHdrOutput: return &s.hdr_output;
         case kToneMapping: return &s.tone_mapping;
@@ -517,15 +538,20 @@ Mode StepResolution(Settings& s, int step) {
     return m;
 }
 
-// MSAA's sample counts, then TAA and FSR3, which versus doesn't draw
+// MSAA's sample counts, then TAA and FSR3, which versus doesn't draw; FSR3 isn't built for Xbox
 void StepAntiAliasing(Settings& s, int step, char (&text)[64]) {
     constexpr int kTaa = int(std::size(kMsaaValues));
     constexpr int kFsr = kTaa + 1;
+#if SCDA_UWP
+    constexpr int kCount = kVersus ? kTaa : kFsr;
+#else
+    constexpr int kCount = kVersus ? kTaa : kFsr + 1;
+#endif
     int i = NearestIndex(kMsaaValues, kTaa, s.msaa);
     if (s.taa && !kVersus) i = kTaa;
-    if (s.fsr && !kVersus) i = kFsr;
+    if (s.fsr && !kVersus && kCount > kFsr) i = kFsr;
     if (step) {
-        i = StepIndex(i, step, kVersus ? kTaa : kFsr + 1);
+        i = StepIndex(i, step, kCount);
         s.taa = i == kTaa;
         s.fsr = i == kFsr;
         s.msaa = i < kTaa ? kMsaaValues[i] : 0;
@@ -648,7 +674,8 @@ bool StepGraphicsRow(int id, int step, Settings& s, char (&text)[64]) {
         }
         case kShaderModel:
             if (step) s.shader_model = StepIndex(s.shader_model >= 3, step, 2) ? 3 : 1;
-            std::snprintf(text, sizeof(text), "%s", s.shader_model >= 3 ? "3.0" : "1.1 (DEFAULT)");
+            std::snprintf(text, sizeof(text), "%s", s.shader_model >= 3 ? (kDefaultShaderModel == 3 ? "3.0 (DEFAULT)" : "3.0")
+                                                                   : (kDefaultShaderModel == 1 ? "1.1 (DEFAULT)" : "1.1"));
             return true;
         case kAntiAliasing:
             StepAntiAliasing(s, step, text);
@@ -661,13 +688,13 @@ bool StepGraphicsRow(int id, int step, Settings& s, char (&text)[64]) {
             return true;
         case kShadowResolution: {
             uint32_t size = kShadowSizes[StepTable(kShadowSizes, s.shadow_resolution, step)];
-            if (size) std::snprintf(text, sizeof(text), size == 512 ? "%u (DEFAULT)" : "%u", size);
+            if (size) std::snprintf(text, sizeof(text), size == kDefaultShadowResolution ? "%u (DEFAULT)" : size >= kHeavyShadowSize ? "%u (MAY BE SLOW)" : "%u", size);
             else std::snprintf(text, sizeof(text), "AUTOMATIC");
             return true;
         }
         case kShadowDistance: {
             uint32_t scale = kShadowDistances[StepTable(kShadowDistances, s.shadow_distance, step)];
-            std::snprintf(text, sizeof(text), scale == 1 ? "%ux (DEFAULT)" : "%ux", scale);
+            std::snprintf(text, sizeof(text), scale == kDefaultShadowDistance ? "%ux (DEFAULT)" : "%ux", scale);
             return true;
         }
         case kShadowFilter:
@@ -704,6 +731,26 @@ float& Sensitivity(Settings& s, int id) {
 
 void StepGeneralRow(int id, int step, Settings& s, char (&text)[64]) {
     switch (id) {
+        // actions on the Xbox: a press starts a system file picker; a step shown on a copy of the settings starts
+        // nothing
+        case kGameIso:
+#if SCDA_UWP
+            if (step && &s == &Get()) uwp::ChooseIso();
+#endif
+            std::snprintf(text, sizeof(text), "CHANGE");
+            return;
+        case kExportSaves:
+#if SCDA_UWP
+            if (step && &s == &Get()) uwp::ExportSaves();
+#endif
+            std::snprintf(text, sizeof(text), "TO USB");
+            return;
+        case kImportSaves:
+#if SCDA_UWP
+            if (step && &s == &Get()) uwp::ImportSaves();
+#endif
+            std::snprintf(text, sizeof(text), "FROM USB");
+            return;
         case kLanguage: {
             int count = int(std::size(kLanguageNames));
             int i = 0;
@@ -1094,7 +1141,7 @@ void DrawRows(int page) {
     const Row* list = rows::Page(page, &count);
     for (size_t i = 0; i < count; i++) {
         const Row& r = list[i];
-        if (r.kind == Kind::Value && VersusHides(r.id)) continue;
+        if (r.kind == Kind::Value && RowHidden(r.id)) continue;
         if (r.kind == Kind::Heading) {
             Section(r.label);
         } else if (r.kind == Kind::Value && (r.id == kPlayer1 || r.id == kPlayer2)) {
@@ -1274,6 +1321,77 @@ void ToggleMenu() {
     input::SetBlocked(open || ConsoleOpen());
 }
 
+namespace {
+
+// The performance overlay, top right: frame times as a graph, then the CPU time of this app across the cores it
+// may use, the GPU's time for a frame (Direct3D 12 timestamps; its share of the frame time stands in for GPU
+// usage) and, on the Xbox, the memory the console counts against the app.
+constexpr int kPerfSamples = 120;
+float g_frame_ms[kPerfSamples] = {};
+int g_frame_at = 0;
+
+float CpuPercent() {
+    static uint64_t last_cpu = 0;
+    static std::chrono::steady_clock::time_point last_t;
+    static float percent = 0;
+    auto now = std::chrono::steady_clock::now();
+    if (now - last_t < std::chrono::milliseconds(500)) return percent;
+    FILETIME created, exited, kernel, user;
+    if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) return -1;
+    auto ticks = [](FILETIME f) { return uint64_t(f.dwHighDateTime) << 32 | f.dwLowDateTime; };
+    uint64_t cpu = ticks(kernel) + ticks(user);  // 100 ns units
+    if (last_cpu) {
+        double wall = std::chrono::duration<double>(now - last_t).count() * 1e7;
+        unsigned cores = std::max(1u, std::thread::hardware_concurrency());
+        percent = float(100.0 * double(cpu - last_cpu) / (wall * cores));
+    }
+    last_cpu = cpu;
+    last_t = now;
+    return percent;
+}
+
+void DrawPerfOverlay(ImGuiIO& io) {
+    float ms = io.DeltaTime * 1000.0f;
+    g_frame_ms[g_frame_at] = ms;
+    g_frame_at = (g_frame_at + 1) % kPerfSamples;
+    float worst = 0, sum = 0;
+    for (float v : g_frame_ms) {
+        worst = std::max(worst, v);
+        sum += v;
+    }
+    float average = sum / kPerfSamples;
+    const float em = ImGui::GetFontSize();
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - em, em), ImGuiCond_Always, ImVec2(1, 0));
+    ImGui::SetNextWindowBgAlpha(0.6f);
+    constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
+                                        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+                                        ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
+    if (ImGui::Begin("##perf", nullptr, kFlags)) {
+        ImGui::Text("FPS %.1f   frame %.1f ms (worst %.1f)", double(g_fps.load()), double(average), double(worst));
+        char label[32];
+        std::snprintf(label, sizeof(label), "%.0f ms", double(std::max(worst, 33.4f)));
+        ImGui::PlotLines("##frames", g_frame_ms, kPerfSamples, g_frame_at, label, 0.0f, std::max(worst, 33.4f),
+                         ImVec2(em * 16, em * 3));
+        float cpu = CpuPercent();
+        if (cpu >= 0) ImGui::Text("CPU %.0f%% (this app, all cores)", double(cpu));
+        float gpu = g_gpu_ms.load();
+        if (gpu >= 0) {
+            float busy = average > 0 ? std::min(100.0f, 100.0f * gpu / average) : 0.0f;
+            ImGui::Text("GPU %.1f ms, about %.0f%% of the frame", double(gpu), double(busy));
+        } else {
+            ImGui::TextUnformatted("GPU time not available");
+        }
+#if SCDA_UWP
+        uint64_t used = 0, limit = 0;
+        if (uwp::AppMemory(used, limit) && limit)
+            ImGui::Text("Memory %.2f of %.2f GB", double(used) / double(1ull << 30), double(limit) / double(1ull << 30));
+#endif
+    }
+    ImGui::End();
+}
+
+}  // namespace
+
 void DrawUi() {
     ImGuiIO& io = ImGui::GetIO();
     if (MenuOpen() || ConsoleOpen()) io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;
@@ -1281,6 +1399,7 @@ void DrawUi() {
     io.KeyRepeatRate = 0.1f;  // held arrows step ten times a second, ImGui's twenty is too fast for settings
     // scale the font with the output height
     io.FontGlobalScale = std::max(1.0f, io.DisplaySize.y / 720.0f);
+    if (Get().perf_overlay) DrawPerfOverlay(io);
     if (ConsoleOpen()) DrawConsole();
     if (MenuOpen()) {
         PollCapture();
@@ -1346,7 +1465,7 @@ std::vector<std::string> Choices(const Row& row, int* current) {
 
 bool Shown(const Row& row) {
     std::lock_guard lock(UiLock());
-    bool hidden = row.id == kMicrophone || row.id == kPushToTalk || VersusHides(row.id);
+    bool hidden = row.id == kMicrophone || row.id == kPushToTalk || RowHidden(row.id);
     return row.kind != Kind::Value || !hidden;
 }
 

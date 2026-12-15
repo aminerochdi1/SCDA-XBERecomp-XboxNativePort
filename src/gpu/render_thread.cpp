@@ -126,7 +126,11 @@ public:
         height_ = height;
         if (inner_->Init(width, height)) return true;
         LOGE("Renderer: %s could not be started", app::RendererName(renderer_));
+#if SCDA_UWP
+        return false;  // Direct3D 12 is the console's only renderer: nothing else to try
+#else
         return StartOther(renderer_);
+#endif
     }
 
     void Draw(const State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) override {
