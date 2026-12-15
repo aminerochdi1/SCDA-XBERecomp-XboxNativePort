@@ -18,25 +18,22 @@ jobs:
         with:
           arch: x64
 
+      # Visual Studio's own clang: its STL asks for the clang it ships with, newer than C:\Program Files\LLVM
       - name: Find clang
         shell: pwsh
         run: |
-          if (-not (Get-Command clang++ -ErrorAction SilentlyContinue)) {
-            if (Test-Path "C:\Program Files\LLVM\bin\clang++.exe") {
-              "C:\Program Files\LLVM\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
-            } else {
-              choco install llvm -y --no-progress
-              "C:\Program Files\LLVM\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
-            }
-          }
+          $llvm = Join-Path $env:VCINSTALLDIR "Tools\Llvm\x64\bin"
+          if (-not (Test-Path (Join-Path $llvm "clang++.exe"))) { throw "Visual Studio's clang is not installed: $llvm" }
+          $llvm | Out-File -Encoding utf8 $env:GITHUB_PATH -Append
 
       - name: Configure
         shell: pwsh
         run: |
           clang++ --version
           cmake --version
+          $llvm = Join-Path $env:VCINSTALLDIR "Tools\Llvm\x64\bin"
           cmake -S . -B build -G Ninja "-DSCDA_UWP=ON" "-DCMAKE_BUILD_TYPE=Release" `
-            "-DCMAKE_C_COMPILER=clang" "-DCMAKE_CXX_COMPILER=clang++" "-DCMAKE_CXX_FLAGS=-march=x86-64-v2"
+            "-DCMAKE_C_COMPILER=$llvm/clang.exe" "-DCMAKE_CXX_COMPILER=$llvm/clang++.exe" "-DCMAKE_CXX_FLAGS=-march=x86-64-v2"
 
       - name: Compile
         shell: pwsh

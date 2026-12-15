@@ -15,6 +15,7 @@ uint32_t WindowHeight();
 bool WindowActive();
 bool KeyDown(int vk);
 void Message(const wchar_t* text, const wchar_t* caption);
+const wchar_t* CommandLine();
 }  // namespace uwp
 
 // memory: the guest space and its two physical views (kernel/memory.cpp)
@@ -68,7 +69,9 @@ inline HMODULE uwp_GetModuleHandleW(A&&...) {
 }
 inline FARPROC uwp_GetProcAddress(HMODULE m, LPCSTR name) { return m ? GetProcAddress(m, name) : nullptr; }
 
-// processes: no relaunch on the console
+// processes: none started on the console (kernel::Relaunch restarts the app instead); the command line is the
+// activation's arguments
+inline LPWSTR uwp_GetCommandLineW() { return const_cast<LPWSTR>(uwp::CommandLine()); }
 template <class... A>
 inline BOOL uwp_CreateProcessW(A&&...) {
     SetLastError(ERROR_NOT_SUPPORTED);
@@ -164,6 +167,7 @@ inline BOOL uwp_EqualRect(const RECT* a, const RECT* b) {
 #define GetModuleHandleW uwp_GetModuleHandleW
 #define GetProcAddress uwp_GetProcAddress
 #define CreateProcessW uwp_CreateProcessW
+#define GetCommandLineW uwp_GetCommandLineW
 #define AllowSetForegroundWindow uwp_AllowSetForegroundWindow
 #define GetClientRect uwp_GetClientRect
 #define GetForegroundWindow uwp_GetForegroundWindow
@@ -179,7 +183,7 @@ inline BOOL uwp_EqualRect(const RECT* a, const RECT* b) {
 #define MapVirtualKeyExW uwp_MapVirtualKeyExW
 #define ClipCursor uwp_ClipCursor
 #define GetClipCursor uwp_GetClipCursor
-#define GetCursorPos uwp_GetCursorPos
+// GetCursorPos is mapped in core/input.cpp alone: ImGui has a GetCursorPos of its own
 #define MapWindowPoints uwp_MapWindowPoints
 #define ScreenToClient uwp_ScreenToClient
 #define EqualRect uwp_EqualRect

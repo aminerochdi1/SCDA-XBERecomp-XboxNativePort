@@ -16,7 +16,8 @@ No game code or game data is in this repository. You provide both from your own 
 | Raw input mouse, keyboard state | CoreWindow key events (`uwp/src/uwp_input.cpp`), no mouse |
 | Headset voice, voice link, gyro | not built (`uwp/src/uwp_stubs.cpp`) |
 | `VirtualAlloc`, `MapViewOfFileEx`, `CreateFileW`, `LoadLibraryW` | `FromApp` / `CreateFile2` / `LoadPackagedLibrary` forms (`uwp/shim/uwp_win32.h`) |
-| Game code built on the player's PC (`game_code.cpp`) | `SCDA.dll` built ahead and shipped in the package |
+| Relaunch between the front end and a mission (`CreateProcessW`, `kernel/boot.cpp`) | `CoreApplication::RequestRestartAsync` with the same `--relaunched` / `--coop-host` arguments |
+| Game code built on the player's PC (`game_code.cpp`, starts clang and lld) | not built: `SCDA.dll` is built ahead on a PC and shipped in the package. It is derived from your disc: keep that package to your own console |
 | Files beside the exe | the app's `LocalState` (`assets`, `logs`, `hdd`, `scda.toml`) |
 
 ## Game files

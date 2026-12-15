@@ -30,6 +30,10 @@
 #include "core/log.h"
 #include "image_symbols.h"
 
+#if SCDA_UWP
+#define GetCursorPos uwp_GetCursorPos  // no cursor on the console (uwp/shim/uwp_win32.h)
+#endif
+
 namespace input {
 
 namespace {

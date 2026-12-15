@@ -3,6 +3,9 @@
 #include <cstdlib>
 #include <fstream>
 
+#if SCDA_UWP
+#include "uwp_platform.h"
+#endif
 #include "kernel/kernel.h"
 
 #ifdef _WIN32
@@ -171,7 +174,18 @@ const char* ImageExe(std::string xbe_path) {
 
 void Relaunch(const char* exe) {
     logx::Flush();
-#ifdef _WIN32
+#if SCDA_UWP
+    // a UWP app cannot start processes: it asks to be restarted with the same arguments a PC relaunch passes
+    std::wstring args = L"--relaunched";
+    if (uint32_t rate, floor; xnet::CoopHostValues(rate, floor))
+        args += L" --coop-host=" + std::to_wstring(rate) + L"," + std::to_wstring(floor);
+    xnet::CloseSockets();
+    g_relaunching = true;
+    if (std::strcmp(exe, "SCDA") == 0) uwp::Restart(args);
+    LOGE("relaunch: %s is not in the Xbox build", exe);
+    logx::Flush();
+    std::_Exit(0);
+#elif defined(_WIN32)
     wchar_t self[MAX_PATH];
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     std::wstring path = self;

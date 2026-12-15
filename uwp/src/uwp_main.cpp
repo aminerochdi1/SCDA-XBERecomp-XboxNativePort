@@ -18,6 +18,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <cwchar>
+#include <string>
 #include <cmath>
 #include <filesystem>
 #include <string_view>
@@ -45,11 +47,12 @@ namespace {
 CoreWindow g_window{nullptr};
 std::atomic<bool> g_close{false};
 std::atomic<uint32_t> g_width{1920}, g_height{1080}, g_refresh{60};
+std::wstring g_command_line = L"SCDA.exe";  // set at activation, before Run starts the game
 
 // the TV's mode where there is one (the console), else the window's bounds in raw pixels
 void Measure(float view_w, float view_h) {
     try {
-        if (auto hdmi = Core::HdmiDisplayInformation::GetForCurrentView()) {
+        if (auto hdmi = winrt::Windows::Graphics::Display::Core::HdmiDisplayInformation::GetForCurrentView()) {
             if (auto mode = hdmi.GetCurrentDisplayMode()) {
                 g_width = mode.ResolutionWidthInRawPixels();
                 g_height = mode.ResolutionHeightInRawPixels();
@@ -68,6 +71,27 @@ void Measure(float view_w, float view_h) {
     g_height = uint32_t(std::lround(view_h * scale));
 }
 }  // namespace
+
+const wchar_t* CommandLine() { return g_command_line.c_str(); }
+
+void Restart(const std::wstring& args) {
+    LOGR("Relaunch: restarting the app (%ls)", args.c_str());
+    logx::Flush();
+    // from a guest thread, which has no COM apartment: the request goes from a multithreaded one of its own
+    AppRestartFailureReason r = AppRestartFailureReason::Other;
+    std::thread([&] {
+        try {
+            winrt::init_apartment(winrt::apartment_type::multi_threaded);
+            r = CoreApplication::RequestRestartAsync(args).get();
+        } catch (winrt::hresult_error const& e) {
+            LOGE("relaunch: %ls", e.message().c_str());
+        }
+    }).join();
+    // a granted restart ends this process; RestartPending means one is already on its way
+    if (r == AppRestartFailureReason::RestartPending)
+        for (;;) std::this_thread::sleep_for(std::chrono::seconds(1));
+    LOGE("relaunch: restart refused (%d)", int(r));
+}
 
 void* CoreWindowAbi() { return g_window ? winrt::get_abi(g_window) : nullptr; }
 uint32_t WindowWidth() { return g_width.load(); }
@@ -129,7 +153,12 @@ struct App : implements<App, IFrameworkViewSource, IFrameworkView> {
     IFrameworkView CreateView() { return *this; }
 
     void Initialize(CoreApplicationView const& view) {
-        view.Activated([](auto&&, IActivatedEventArgs const&) { CoreWindow::GetForCurrentThread().Activate(); });
+        // a restart (kernel::Relaunch) comes back as a launch with its arguments
+        view.Activated([](auto&&, IActivatedEventArgs const& args) {
+            if (auto launch = args.try_as<ILaunchActivatedEventArgs>(); launch && !launch.Arguments().empty())
+                uwp::g_command_line = L"SCDA.exe " + std::wstring(launch.Arguments());
+            CoreWindow::GetForCurrentThread().Activate();
+        });
     }
 
     void SetWindow(CoreWindow const& window) {
@@ -152,9 +181,12 @@ struct App : implements<App, IFrameworkViewSource, IFrameworkView> {
         CoreWindow window = CoreWindow::GetForCurrentThread();
         window.Activate();
 
-        logx::Init((app::ExeDir() / "logs").string(), "scda", false);
+        // one log a session: a relaunch into a mission carries on its predecessor's
+        bool relaunched = std::wcsstr(uwp::CommandLine(), L"--relaunched") != nullptr;
+        logx::Init((app::ExeDir() / "logs").string(), "scda", relaunched);
         app::Load();
-        app::LogSystem();
+        if (relaunched) LOGR("Relaunched");
+        else app::LogSystem();
 
         app::GameFiles game;
         if (!app::FindGame(game) || !app::PrepareGameCode(game)) {
