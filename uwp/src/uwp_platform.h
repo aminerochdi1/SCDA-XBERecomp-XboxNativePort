@@ -23,8 +23,15 @@ void Restart(const std::wstring& args);
 std::filesystem::path LocalState();  // writable: logs, hdd, scda.toml, and the game's assets folder
 std::filesystem::path PackageDir();  // the installed package, read only: SCDA.dll, or assets deployed with it
 
+// the game's .iso picked with the system file picker (uwp_storage.cpp), kept across launches
+std::filesystem::path PickedIso();  // the remembered image, or empty; on the UI thread
+bool PickIso();                     // opens the picker and waits, on the UI thread; false when cancelled
+void ChooseIso();                   // from any thread (the settings menu): picker, then restart with the new image
+void* OpenPickedIso(const std::filesystem::path& path);  // a read handle (overlapped), or INVALID_HANDLE_VALUE
+
 #ifdef SCDA_UWP_HAS_WINRT
 void AttachInput(winrt::Windows::UI::Core::CoreWindow const& window);  // uwp_input.cpp
+void SetDispatcher(winrt::Windows::UI::Core::CoreDispatcher const& dispatcher);  // uwp_storage.cpp
 #endif
 
 }  // namespace uwp

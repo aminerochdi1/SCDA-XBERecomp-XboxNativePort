@@ -22,13 +22,19 @@ No game code or game data is in this repository. You provide both from your own 
 
 ## Game files
 
-`LocalState\assets\` (or `assets\` inside the package): `default.xbe` with the `Default` and `Media` folders from the
-disc, or the disc image (`.iso`).
+Either of:
+
+- A disc image (`.iso`) anywhere the console's file picker reaches, such as a USB drive. When the app finds no game
+  it opens the picker; the choice is remembered across launches (`FutureAccessList`). The settings panel's
+  **Game ISO** button picks another and restarts the app.
+- `LocalState\assets\` (or `assets\` inside the package): `default.xbe` with the `Default` and `Media` folders from
+  the disc, or the `.iso`. Extracted files here come before a picked image.
 
 ## Build status
 
 `SCDA_UWP=ON` with `SCDA_HOST_ONLY=ON` (the default) builds `SCDA.exe` for an app container against stub symbols
 and an import library made from `config/*.toml`, with no game code. `uwp/package/make_package.ps1` packs it into a
 signed test `SCDA.msix` (plus its `.cer` and the VCLibs framework package). The test package installs and starts,
-then logs to `LocalState\logs` that the game files or `SCDA.dll` are missing, and exits. The GitHub Actions workflow
+opens the file picker for the `.iso`, then logs to `LocalState\logs` what it found and that `SCDA.dll` is
+missing, and exits. The GitHub Actions workflow
 `.github/workflows/uwp-host.yml` builds and uploads it. The full build (your XBE, `SCDA.dll`) runs privately.

@@ -25,6 +25,9 @@
 #include "app/app.h"
 #include "app/panel_colors.h"
 #include "app/translations.h"
+#if SCDA_UWP
+#include "uwp_platform.h"
+#endif
 #include "audio/audio.h"
 #include "core/input.h"
 #include "game/console.h"
@@ -1223,7 +1226,13 @@ void DrawPanel() {
         ImGui::TextUnformatted(Ui(hint, false).c_str());
         ImGui::PopStyleColor();
         float bw = em * 8;
-        float buttons_pad = ImGui::GetContentRegionAvail().x - bw * 3 - ImGui::GetStyle().ItemSpacing.x * 2;
+#if SCDA_UWP
+        constexpr int kButtons = 4;  // and Game ISO
+#else
+        constexpr int kButtons = 3;
+#endif
+        float buttons_pad =
+            ImGui::GetContentRegionAvail().x - bw * kButtons - ImGui::GetStyle().ItemSpacing.x * (kButtons - 1);
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(buttons_pad, 0.0f));
         if (ImGui::Button(Ui("Back", false).c_str(), ImVec2(bw, 0))) ToggleMenu();
         ImGui::SameLine();
@@ -1232,6 +1241,11 @@ void DrawPanel() {
         ImGui::BeginDisabled(!g_display_held);
         if (ImGui::Button(Ui("Apply", false).c_str(), ImVec2(bw, 0))) Apply();
         ImGui::EndDisabled();
+#if SCDA_UWP
+        // pick another disc image (a USB drive); the app restarts with it
+        ImGui::SameLine();
+        if (ImGui::Button(Ui("Game ISO", false).c_str(), ImVec2(bw, 0))) uwp::ChooseIso();
+#endif
     }
     ImGui::End();
     ImGui::PopStyleVar(4);

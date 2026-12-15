@@ -81,6 +81,10 @@ bool FindGame(GameFiles& game) {
             if (ext == L".iso" && e.is_regular_file(ec)) isos.push_back(e.path());
         }
     std::sort(isos.begin(), isos.end());
+#if SCDA_UWP
+    // the image picked with the file picker (a USB drive) before any in the assets folder
+    if (fs::path picked = uwp::PickedIso(); !picked.empty()) isos.insert(isos.begin(), picked);
+#endif
 
     // the first copy with this xbe wins, the extracted files before any image; another release is kept as a fallback
     GameFiles other;

@@ -173,6 +173,7 @@ struct App : implements<App, IFrameworkViewSource, IFrameworkView> {
         SystemNavigationManager::GetForCurrentView().BackRequested(
             [](auto&&, BackRequestedEventArgs const& a) { a.Handled(true); });
         uwp::AttachInput(window);
+        uwp::SetDispatcher(window.Dispatcher());
     }
 
     void Load(hstring const&) {}
@@ -188,8 +189,11 @@ struct App : implements<App, IFrameworkViewSource, IFrameworkView> {
         if (relaunched) LOGR("Relaunched");
         else app::LogSystem();
 
+        // no game in LocalState\assets and no image picked before (or its USB drive is out): ask for the .iso
         app::GameFiles game;
-        if (!app::FindGame(game) || !app::PrepareGameCode(game)) {
+        bool found = app::FindGame(game);
+        while (!found && uwp::PickIso()) found = app::FindGame(game);
+        if (!found || !app::PrepareGameCode(game)) {
             logx::Flush();
             return;
         }

@@ -12,6 +12,10 @@
 #endif
 #include <windows.h>
 
+#if SCDA_UWP
+#include "uwp_platform.h"
+#endif
+
 namespace kernel {
 
 namespace {
@@ -64,6 +68,10 @@ uint32_t Disc::ReadAt(uint64_t at, void* out, uint32_t len) const {
 bool Disc::Open(const std::filesystem::path& path, std::string& error) {
     path_ = path;
     file_ = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+#if SCDA_UWP
+    // outside the app's folders: the image the user picked, opened through its storage grant
+    if (file_ == INVALID_HANDLE_VALUE) file_ = uwp::OpenPickedIso(path);
+#endif
     if (file_ == INVALID_HANDLE_VALUE) {
         file_ = nullptr;
         error = "cannot open the file";
