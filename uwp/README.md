@@ -27,11 +27,8 @@ disc, or the disc image (`.iso`).
 
 ## Build status
 
-`SCDA_UWP=ON` with `SCDA_HOST_ONLY=ON` (the default) compiles every host and hook source for an app container against
-stub symbols made from `config/*.toml`. The GitHub Actions workflow `.github/workflows/uwp-host.yml` runs it.
-Linking, `SCDA.dll` and packaging (AppxManifest, signing) come next and need your own XBE, so they run privately.
-
-```
-cmake -S . -B build -G Ninja -DSCDA_UWP=ON -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-cmake --build build
-```
+`SCDA_UWP=ON` with `SCDA_HOST_ONLY=ON` (the default) builds `SCDA.exe` for an app container against stub symbols
+and an import library made from `config/*.toml`, with no game code. `uwp/package/make_package.ps1` packs it into a
+signed test `SCDA.msix` (plus its `.cer` and the VCLibs framework package). The test package installs and starts,
+then logs to `LocalState\logs` that the game files or `SCDA.dll` are missing, and exits. The GitHub Actions workflow
+`.github/workflows/uwp-host.yml` builds and uploads it. The full build (your XBE, `SCDA.dll`) runs privately.

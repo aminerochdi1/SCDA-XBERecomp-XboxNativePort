@@ -26,11 +26,19 @@
 #endif
 
 // the C runtime functions the game code DLL calls, passed on to the DLLs that have them
+#if SCDA_UWP  // an app's C runtime is vcruntime140_app.dll, from the VCLibs framework package
+#pragma comment(linker, "/EXPORT:memcpy=vcruntime140_app.memcpy")
+#pragma comment(linker, "/EXPORT:memmove=vcruntime140_app.memmove")
+#pragma comment(linker, "/EXPORT:memset=vcruntime140_app.memset")
+#pragma comment(linker, "/EXPORT:__CxxFrameHandler3=vcruntime140_app.__CxxFrameHandler3")
+#pragma comment(linker, "/EXPORT:_CxxThrowException=vcruntime140_app._CxxThrowException")
+#else
 #pragma comment(linker, "/EXPORT:memcpy=vcruntime140.memcpy")
 #pragma comment(linker, "/EXPORT:memmove=vcruntime140.memmove")
 #pragma comment(linker, "/EXPORT:memset=vcruntime140.memset")
 #pragma comment(linker, "/EXPORT:__CxxFrameHandler3=vcruntime140.__CxxFrameHandler3")
 #pragma comment(linker, "/EXPORT:_CxxThrowException=vcruntime140._CxxThrowException")
+#endif
 #pragma comment(linker, "/EXPORT:sin=ucrtbase.sin")
 #pragma comment(linker, "/EXPORT:cos=ucrtbase.cos")
 #pragma comment(linker, "/EXPORT:tan=ucrtbase.tan")

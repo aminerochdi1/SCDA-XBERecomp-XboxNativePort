@@ -1,11 +1,12 @@
 # UWP (Xbox Dev Mode) build, included from the top-level CMakeLists.txt when SCDA_UWP is ON.
 #
-# SCDA_HOST_ONLY (default ON): compile the host and the game hooks for an app container against stand-in generated
-# headers made from the public config TOMLs (uwp/gen_stub_symbols.py). No XBE, no recompiled code, nothing linked:
-# this is the public repository's CI check of the UWP platform layer.
+# SCDA_HOST_ONLY (default ON): build SCDA.exe for an app container against stand-in generated headers and an import
+# library made from the public config TOMLs (uwp/gen_stub_symbols.py). No XBE and no recompiled code: the executable
+# delay loads SCDA.dll, which a test package leaves out (it starts, logs that the game code is missing and exits).
+# This is what the public repository's CI builds and packages (uwp/package/make_package.ps1).
 #
 # Toolchain: clang with the MSVC target and the Windows SDK, as the PC build (the hooks use GNU attributes), from a
-# Visual Studio developer prompt. uwp/shim comes first on the include path: its windows.h maps the desktop-only calls
+# Visual Studio developer prompt whose LIB lists VC's lib\x64\store first (the app C runtime, vcruntime140_app). uwp/shim comes first on the include path: its windows.h maps the desktop-only calls
 # (uwp/shim/uwp_win32.h) and its SDL3/SDL.h stands in for SDL's gamepads over Windows.Gaming.Input.
 
 option(SCDA_HOST_ONLY "Compile-check the host against stub symbols, without the XBE" ON)
@@ -52,26 +53,40 @@ add_custom_target(build_info
     BYPRODUCTS ${BUILD_INFO}
     VERBATIM)
 
+# no desktop import libraries: an app links WindowsApp.lib, the umbrella of what app containers may call
+set(CMAKE_C_STANDARD_LIBRARIES "")
+set(CMAKE_CXX_STANDARD_LIBRARIES "")
+get_filename_component(LLVM_BIN ${CMAKE_CXX_COMPILER} DIRECTORY)
+
 function(scda_uwp_image target config game_dir)
     set(GEN ${CMAKE_CURRENT_BINARY_DIR}/stubgen/${game_dir})
     execute_process(
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/uwp/gen_stub_symbols.py
                 ${CMAKE_CURRENT_SOURCE_DIR}/config/${config} ${GEN} ${CMAKE_CURRENT_SOURCE_DIR}/src
         COMMAND_ERROR_IS_FATAL ANY)
+    # the import library of SCDA.dll's functions, as xbe_recomp's imports.def makes it
+    add_custom_command(OUTPUT ${GEN}/code.lib
+        COMMAND ${LLVM_BIN}/lld-link.exe /lib /machine:x64 /def:${GEN}/imports.def /out:${GEN}/code.lib
+        DEPENDS ${GEN}/imports.def
+        VERBATIM)
+    add_custom_target(${target}_code_lib DEPENDS ${GEN}/code.lib)
     set(XBE_HASH ${CMAKE_CURRENT_BINARY_DIR}/${target}_xbe.cpp)
     file(CONFIGURE OUTPUT ${XBE_HASH} CONTENT "extern const char kImageSha1[] = \"stub\";\n")
 
     file(GLOB GAME_SOURCES CONFIGURE_DEPENDS src/${game_dir}/*.cpp)
-    add_library(${target} OBJECT ${UWP_HOST_SOURCES} ${UWP_PLATFORM_SOURCES} ${GAME_SOURCES} ${UWP_IMGUI_SOURCES}
-                ${XBE_HASH})
-    add_dependencies(${target} build_info)
+    add_executable(${target} WIN32 ${UWP_HOST_SOURCES} ${UWP_PLATFORM_SOURCES} ${GAME_SOURCES} ${UWP_IMGUI_SOURCES}
+                   ${XBE_HASH})
+    add_dependencies(${target} build_info ${target}_code_lib)
+    set_target_properties(${target} PROPERTIES ENABLE_EXPORTS ON)
     target_include_directories(${target} BEFORE PRIVATE uwp/shim)
     target_include_directories(${target} PRIVATE src uwp/src ${GEN} ${CMAKE_CURRENT_BINARY_DIR})
     target_include_directories(${target} SYSTEM PRIVATE ${imgui_SOURCE_DIR} ${SCDA_CPPWINRT_DIR})
     target_compile_definitions(${target} PRIVATE SCDA_UWP=1 WINAPI_FAMILY=WINAPI_FAMILY_APP _WIN32_WINNT=0x0A00
         UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(${target} PRIVATE -fno-strict-aliasing)
-    target_link_libraries(${target} PRIVATE tomlplusplus::tomlplusplus)
+    target_link_libraries(${target} PRIVATE tomlplusplus::tomlplusplus ${GEN}/code.lib delayimp WindowsApp d3d12 dxgi
+        dxguid d3dcompiler xaudio2)
+    target_link_options(${target} PRIVATE -fuse-ld=lld -g -Wl,/APPCONTAINER -Wl,/delayload:SCDA.dll)
 endfunction()
 
-scda_uwp_image(SCDA_UWP scda_v2.toml game)
+scda_uwp_image(SCDA scda_v2.toml game)
